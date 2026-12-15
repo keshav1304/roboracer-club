@@ -1,0 +1,22 @@
+[01:49:09] start: tag run10, 12 workers, 50000000 steps per run, arms ep15_e10 ep7_e10 ep15_e5, seeds 0 1, battery 82%
+[01:49:09] precompute
+[01:50:05] train: teacher at 72% speed clean on 1200/1200 entries val: teacher at 72% speed clean on 520/520 entries 
+[01:50:05] train: run10_ep15_e10_s0 (max_steps 300, 10 epochs), battery 80%
+[03:16:15] done: at 50012160 steps after 82.6 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep15_e10_s0/final.zip, battery 80%
+[03:16:15] train: run10_ep7_e10_s0 (max_steps 150, 10 epochs), battery 80%
+[04:43:46] done: at 50012160 steps after 83.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep7_e10_s0/final.zip, battery 80%
+[04:43:46] train: run10_ep15_e5_s0 (max_steps 300, 5 epochs), battery 80%
+[06:03:19] done: at 50012160 steps after 76.0 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep15_e5_s0/final.zip, battery 86%
+[06:03:19] train: run10_ep15_e10_s1 (max_steps 300, 10 epochs), battery 86%
+[07:29:38] done: at 50012160 steps after 82.8 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep15_e10_s1/final.zip, battery 96%
+[07:29:38] train: run10_ep7_e10_s1 (max_steps 150, 10 epochs), battery 96%
+[08:57:04] done: at 50012160 steps after 83.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep7_e10_s1/final.zip, battery 99%
+[08:57:04] train: run10_ep15_e5_s1 (max_steps 300, 5 epochs), battery 99%
+[10:17:06] done: at 50012160 steps after 76.5 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep15_e5_s1/final.zip, battery 99%
+[10:17:06] evaluating 44 checkpoints -> logs/run10/final_eval.log, battery 99%
+[10:30:17] extend: run10_ep15_e10_s0 by 10000000 steps (still climbing at the end), battery 100%
+[10:47:56] done: at 60014592 steps after 17.5 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep15_e10_s0_ext/final.zip, battery 100%
+[10:47:56] extend: run10_ep7_e10_s1 by 10000000 steps (still climbing at the end), battery 100%
+[11:05:52] done: at 60014592 steps after 17.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run10_ep7_e10_s1_ext/final.zip, battery 100%
+[11:05:52] evaluating 6 checkpoints -> logs/run10/ext_eval.log, battery 100%
+[11:07:51] all done; results in logs/run10/final_eval.log and logs/run10/ext_eval.log, battery 100%

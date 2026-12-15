@@ -1,0 +1,18 @@
+[02:48:48] start: tag run5, 12 workers, phase 1 to 20000000 of a 50000000 plan, phase 2 60000000 more, cloning 1200000 steps at 0.85, pull fades to 0 at 30000000 steps, 2048 steps per worker per update, cfg {"power_lat": 8.0, "wall_margin": 0.08, "max_laps": 3}
+[02:48:48] precompute
+[02:49:58] train: teacher at 72% speed clean on 1200/1200 entries val: teacher at 72% speed clean on 520/520 entries 
+[02:51:05] cloning speed: train: teacher at 85% speed clean on 1197/1200 entries val: teacher at 85% speed clean on 519/520 entries 
+[02:51:05] phase 1: run5_s0
+[03:27:03] done: at 20000004 steps after 32.4 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_s0/final.zip
+[03:27:03] phase 1: run5_s1
+[04:02:57] done: at 20000004 steps after 32.4 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_s1/final.zip
+[04:02:57] phase 1: run5_s2
+[04:39:07] done: at 20000004 steps after 32.6 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_s2/final.zip
+[04:39:07] pick: evaluating 3 phase 1 checkpoints on validation
+[04:39:54] picked /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_s1/final.zip (seed 1)
+[04:39:54] phase 2: run5_L from /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_s1/final.zip, 60000000 more steps
+[06:16:56] done: at 80014596 steps after 96.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run5_L/final.zip
+[06:16:56] final comparison: train_v2/runs/run5_L/ckpt_49999884_steps.zip train_v2/runs/run3_B/final.zip
+train_v2/runs/run4_L/final.zip
+train_v2/runs/run5_L/final.zip
+[06:18:03] all done; results in logs/run5/pick.log and logs/run5/final_eval.log

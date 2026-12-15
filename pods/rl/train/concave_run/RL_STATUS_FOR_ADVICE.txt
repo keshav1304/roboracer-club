@@ -1,0 +1,218 @@
+RoboRacers RL pod: where we are, what we've tried, and where we're stuck
+Written 2026-12-05. We'd love advice from anyone with RL / PPO / autonomous racing experience.
+
+==========================================================================================
+1. THE PROBLEM IN ONE PARAGRAPH
+==========================================================================================
+
+We train an end-to-end PPO policy (LiDAR in, steering + throttle out) to race a 1/10-scale car
+(F1TENTH / RoboRacer) in our own gym simulator, then deploy it in the AutoDRIVE competition
+simulator. Our best policy drives most tracks well. But it keeps crashing at a few specific shapes:
+narrow dead-end "wedges" or "pockets" where two walls close in, and tight hairpin tips at the end of
+long narrow stems. The important part: the training set already contains these shapes. When we
+compare the LiDAR scans from the AutoDRIVE crashes with our training scans, the closest training
+scans are almost all from training episodes that ALSO crashed there. So the policy isn't failing
+because these shapes are unseen. It fails on them in training too: it can't learn them. On top of
+that, training doesn't converge. After about 10-20M steps, the policy's validation score swings up
+and down by as much as 20 clean runs out of 520 between neighbouring checkpoints (even one PPO update
+apart), with no upward trend, trading which tracks it gets right from one update to the next.
+
+==========================================================================================
+2. SETUP
+==========================================================================================
+
+Car / control
+  - 20 Hz control. Action = 2 numbers in [-1, 1]: steering and throttle.
+  - Domain randomisation: two physics models (a "twin" model and an empirically fitted one),
+    randomised physical parameters, timing faults (observation delay, jitter, occasional 50-150 ms
+    late steps), LiDAR noise and dropout.
+
+Observation (114 numbers)
+  - 108 LiDAR bins: 1081 beams over 270 degrees, mean-pooled into 108 bins (2.5 degrees each),
+    clipped at 10 m, scaled to 0..1.
+  - Speed, last steering command, last throttle command, yaw rate, acceleration now, acceleration
+    one step earlier.
+  - No map, no waypoints, no curvature look-ahead, no recurrent memory (only the 2-step
+    acceleration history).
+
+Algorithm: PPO (Stable-Baselines3)
+  - 12 parallel workers, n_steps 2048 per worker (24,576 steps per update), batch 4096, 10 epochs.
+  - gamma 0.995, GAE lambda 0.95, clip 0.2, entropy coef 0, target_kl 0.03.
+  - Learning rate 3e-4 x (0.3 + 0.7 x fraction remaining): linear decay to 30% of the start.
+  - MLP: two hidden layers of 256 (SB3 default MlpPolicy; tanh). log_std starts at -0.5.
+
+Teacher + behaviour cloning (BC) warm start
+  - A "teacher" drives a minimum-curvature race line with a speed profile (classic planner +
+    tracking controller, using the map).
+  - BC: the teacher drives 1.2M steps at 85% of its planned speed with action noise 0.15. We record
+    the policy's own observations and the teacher's clean actions, train the actor (MSE on the
+    action mean) and the critic (returns) for 30 epochs, then set log_std to -1 and start PPO.
+
+Reward (per step)
+  +10 x metres of progress along the track centre line (negative if going backwards)
+  -1 per step (time)
+  +50 per completed lap
+  -100 on a crash (episode ends)
+  -3.5 x (grip ratio - 0.85)^2 when the lateral grip demand exceeds 85% of the tyre limit
+  -0.1 x |steering change|, -0.02 x |throttle change| (smoothness)
+  + teacher "pull": potential-based shaping gamma*phi' - phi, phi = -k (lateral offset from the
+    teacher's line)^2. k starts at 2.0 and fades linearly to 0 by 30M steps.
+
+Crash = car box touches a wall (in training, the box is grown by an 8 cm "guardrail" margin; it's
+removed in evaluation), a tyre slide over 0.05 s, a spin (slip angle over 15 deg), a stall (under
+0.3 m/s for over 1 s), or (training only) a "power rule": lateral acceleration over 8 m/s^2 while on
+the throttle. Episodes also end after 3 laps.
+
+Training data
+  - Procedurally generated tracks in 4 families: concave, concave "styled" (irregular walls with
+    pointed corners and pockets), hairpin, hairpin "styled".
+  - Each layout is used in 4 versions (normal, mirrored, reversed, both).
+  - Best run's mix: 75 concave + 75 concave styled + 150 hairpin styled layouts = 1,200 training
+    entries, about 25 / 25 / 50%. Each worker trains on a fixed slice of 100 entries.
+  - Episode starts: a random point on the track with random lateral offset, heading (+-0.2 rad) and
+    speed (0-5 m/s, 70% of the time). In 30% of episodes the car instead starts 2-3 s before one of
+    the track's hardest corners, on the teacher's line at 60-100% of its speed ("targeted starts").
+
+Evaluation
+  - Validation: 520 held-out entries (200 concave, 160 concave styled, 100 hairpin, 60 hairpin
+    styled), 3 laps from a fixed start, deterministic policy, no guardrail. Score = number driven
+    cleanly.
+  - "Hard": 40 especially difficult tracks.
+  - A gym copy of the real ICRA 2026 track (scans match AutoDRIVE within a 6 cm median).
+  - AutoDRIVE competition tracks (2024 CDC, 2025 ICRA, 2026 ICRA): 3 tries each, 3 laps.
+
+==========================================================================================
+3. OUR BEST POLICY: run7 (50M steps)
+==========================================================================================
+
+  Recipe: 3 seeds trained to 20M, best on validation picked, then trained to 50M. BC on 1.2M teacher
+  steps, teacher pull 2.0 fading to 0 at 30M, mix 25/25/50, 30% targeted starts, 8 cm guardrail.
+
+  Validation (clean / total):  concave 197/200, concave styled 141/160, hairpin 97/100,
+                               hairpin styled 48/60  ->  483/520 (93%)
+  Hard tracks: 38/40.  Lap time about 1.05 x the teacher's.
+  Gym copy of ICRA 2026: crashes at about 40 m (in the "pocket").
+
+  AutoDRIVE:
+    2025 ICRA: 3/3 clean, 0 wall contacts, about 11.6-11.8 s laps.
+    2026 ICRA: 0/3. Every try hits the wall inside a pocket at about (-5.1, -4.5), at 1.5-2 m/s.
+    2024 CDC:  0/3. Every try turns into a narrowing wedge between two walls and hits its end at
+               about (-2.85, 6.75), at about 1.85 m/s, about 5 s after the start.
+  (Another team member's separately trained policy also hits the same CDC wedge.)
+
+  On its OWN training tracks (deterministic, fixed start):
+    guardrail on (training rules): crashes on 268/1200 entries (206 of 600 hairpin styled)
+    guardrail off (eval rules):    crashes on 187/1200 entries (162 of 600 hairpin styled)
+  Layouts with a long narrow stem ending in a hairpin tip often crash on all 4 versions.
+
+==========================================================================================
+4. WHY WE THINK IT'S A LEARNING PROBLEM, NOT A DATA PROBLEM
+==========================================================================================
+
+LiDAR nearest-neighbour comparison: we recorded every scan in AutoDRIVE and compared it with about
+360k scans from the policy driving all 1,200 training entries (distance in the policy's input space).
+
+  2024 CDC, 0.5 s before the hit:
+    distance to the nearest training scan 0.17, which is ordinary (90% of training scans have a
+    neighbour within 0.32 from another layout).
+    All 20 of the 20 nearest training scans come from training episodes that crashed within 2 s
+    (17 hairpin styled, 3 concave styled). At 1.0 s before: 15 of 20.
+  2026 ICRA pocket, 0.5 s before (earlier policy, run5): 19 of 20 nearest came from training
+    episodes that crashed within 2 s.
+  The gym copy of ICRA 2026 reproduces the same crash, so the simulator gap isn't the cause.
+
+So the policy has seen these situations many times in training, and crashes in them there too.
+
+One nuance, to be fair: at CDC, about 1.5 s before the hit (the junction where the car turns into
+the wedge instead of carrying on), the scan was unusual: distance 0.54, outside the typical range.
+So the wrong decision may happen at an unfamiliar moment, and the familiar part is "already inside a
+wedge, at a speed or angle where training never learned a way out".
+
+==========================================================================================
+5. WHY WE SAY IT DOESN'T CONVERGE
+==========================================================================================
+
+  - Validation wanders with no trend after about 10-20M steps. Across 6 runs of 50M (run8), every
+    checkpoint from 10M to 50M scored 424-487. Earlier runs trained to 80M scored 436-491 between
+    50M and 80M.
+  - Two checkpoints ONE PPO update apart differ by up to 22 clean runs (424 vs 446).
+  - Training reward is flat after about 15M.
+  - The policy swaps which tracks it gets right. With the track mix held constant, from 10M to 50M:
+    hairpin-styled validation crashes 25 -> 18, while concave crashes 29 -> 46. A run whose mix moved
+    from mostly normal to only hairpins showed almost the same swap (20 -> 13 and 32 -> 45), so it
+    isn't forgetting caused by the mix.
+  - PPO diagnostics (run8 base): approx KL per update about 0.012, steady through training even
+    though the learning rate fell from 2.8e-4 to 1.1e-4. Clip fraction about 0.12. target_kl
+    early-stop triggered in only 23 of 2,034 updates. Critic explained variance only about 0.48.
+  - Our best guess: the critic is noisy (crashes make returns hard to predict), so the advantage
+    estimates are noisy. Each update is a sizeable step in a partly random direction, so the policy
+    keeps moving around without improving.
+
+==========================================================================================
+6. WHAT WE'VE TRIED (roughly in order)
+==========================================================================================
+
+Run history (validation clean out of 520, where measured):
+  run4  Styled walls with pointed corners; teacher with shorter look-ahead before tight bends;
+        guardrail (8 cm + power rule) in training; 2048 steps per worker per update (was 1024);
+        3-lap episodes (was 10). Trained to 80M: 462.
+  run5  Teacher pull fading over 30M steps; mix 25/25/20/30 (incl. plain hairpins).
+        50M: 475, 80M: 470. AutoDRIVE 2025 ICRA 3/3 clean at 50M; 2026 ICRA 0/3 (pocket).
+  run6  Mix 25/25/0/50 (plain hairpins replaced by styled); teacher pull starting at 4.0 (was 2.0);
+        BC on 3M teacher steps (was 1.2M). 50M: 464, 80M: 478. Slightly slower. In AutoDRIVE 2025
+        ICRA it made a U-turn at a hairpin and then drove the track backwards.
+  run7  run6's mix + run5's teaching + 30% targeted starts, 50M total: 483 (best), hard 38/40,
+        no U-turn on 2025 ICRA.
+  run8  3 regimes x 2 seeds, 50M each, guardrail lowered to 4.5 cm (the largest margin at which the
+        teacher still drives every training and validation track; with 8 cm the teacher itself
+        crashes on 27% of hairpin-styled tracks at 72% speed):
+          base (run7's mix): 447-471
+          curriculum easy -> hard (normal 75% -> 0%, hairpin styled 25% -> 100%): 424-465
+          curriculum hard -> easy (normal 25% -> 100%): 445-450 (forgot hairpins, but fastest laps)
+        None beat run7. Order of the curriculum made little difference except forgetting.
+
+Fine-tunes from run7's final policy (10M steps each):
+  - Learning rate held high (3e-4, about 3x where run7 ended) for 7M, then a cosine drop to 5%:
+    dropped to 431-444 in the first 2M (KL per update doubled to about 0.025), recovered to about
+    480, then settled at 476-490 during the drop. No real gain over run7.
+  - Styled hairpins only (normal learning rate): briefly reached 497, but fell back with more steps.
+    We think it was noise.
+
+Reward ideas we checked but didn't train with:
+  - A "room ahead" shaping term (potential = k x free distance ahead from the LiDAR). Measured on the
+    teacher and on run7: it doesn't separate crashes from normal cornering (normal corners shrink the
+    room ahead more than the approach to a crash does). Its potential-based sum over any window is
+    just the change in room. A "no escape route" signal (longest beam within +-60 deg under 1.5 m)
+    is clean, since the teacher almost never hits it, but it only appears 0.5-1 s before the crash,
+    when it's already unavoidable, and the -100 crash penalty already reaches back that far.
+
+Diagnostics we ran:
+  - Forgetting test: the same start positions on straights and before hairpins, before and after
+    hairpin-heavy training. No drop in throttle on straights. 95-100% of validation crashes are in
+    corners, and almost none on straights.
+  - Sim-to-gym check: AutoDRIVE scans vs the gym copy at the same pose: 6 cm median difference.
+
+==========================================================================================
+7. WHAT WE'D LIKE ADVICE ON
+==========================================================================================
+
+  1. Stability: how would you stop the policy jumping around late in training? Options we're
+     considering: a learning rate falling to about 0, a smaller clip range or target_kl (about
+     0.01), fewer epochs, bigger batches per update, a larger or separate critic, value-function
+     clipping or normalisation, reward normalisation. Which would you try first?
+  2. The critic only explains about half of the return variance. Is that typical with terminal
+     crash penalties, and what usually helps (gamma, GAE lambda, reward scale, a separate critic
+     network, more value epochs)?
+  3. Learning rare, decisive situations: the failure moments are a small share of all steps, and
+     they end the episode. Beyond our targeted starts, would you use prioritised starts from
+     recorded failure states, a replay of crash states, or something else?
+  4. Is the -100 terminal crash penalty the right design, or would a constrained approach (e.g.
+     PPO-Lagrangian with a target crash rate) or a softer wall-proximity cost likely help?
+  5. Observation: would a recurrent policy (LSTM/GRU), a longer scan history, or less aggressive
+     LiDAR pooling help with dead ends and junctions, where the right move depends on what came
+     1-2 s before?
+  6. Is a 2 x 256 MLP plausibly too small for 1,200 track variants with this observation?
+  7. Anything in the setup above that looks wrong to you.
+
+Contact: the RoboRacers RL pod. The code is in pods/rl/train/concave_run (env:
+env_v2/race_env_v2.py, training: train_v2/train.py, notes per run in logs/<run>/decisions.md).

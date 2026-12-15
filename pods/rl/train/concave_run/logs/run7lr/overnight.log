@@ -1,0 +1,3 @@
+[13:24:34] fine-tune run7_L/final.zip, run7 mix, 10000000 steps, lr 3e-4 held 70 % then cosine to 5 %, cfg {"power_lat": 8.0, "wall_margin": 0.08, "max_laps": 3, "tip_share": 0.3}
+[13:41:45] done: at 60009732 steps after 17.1 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run7lr_ft/final.zip
+[13:45:20] all done; results in logs/run7lr/final_eval.log

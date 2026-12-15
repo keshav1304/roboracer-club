@@ -1,0 +1,119 @@
+6732 episodes: 12 checkpoints x groups ['val_concave', 'val_concave_styled', 'val_hairpin', 'val_hairpin_styled', 'hard', 'icra'], 14 processes
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+
+== val_concave
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                       197/200   1/2/0/0/0                         29579       1.045     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip      183/200  12/5/0/0/0                         28097       1.064     0.05 / 0.37 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip      176/200  20/4/0/0/0                         27078       1.061     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip      196/200   3/1/0/0/0                         29458       1.059     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip      195/200   1/4/0/0/0                         29275       1.053     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip      197/200   1/2/0/0/0                         29474       1.061     0.05 / 0.39 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip      195/200   2/3/0/0/0                         29233       1.061     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip      191/200   1/8/0/0/0                         28917       1.063     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip      196/200   1/3/0/0/0                         29288       1.060     0.05 / 0.39 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip      197/200   2/1/0/0/0                         29311       1.064     0.05 / 0.39 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip      198/200   1/1/0/0/0                         29577       1.063     0.05 / 0.38 m
+train_v2/runs/run7lr_ft/final.zip                    198/200   1/1/0/0/0                         29579       1.062     0.05 / 0.38 m
+
+== val_concave_styled
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                       141/160   9/10/0/0/0                         22218       1.060     0.07 / 0.40 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip      132/160  20/5/0/0/0                         18993       1.091     0.00 / 0.40 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip      127/160  26/6/0/0/0                         20117       1.088     0.00 / 0.41 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip      140/160  12/8/0/0/0                         22126       1.078     0.05 / 0.42 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip      141/160   7/11/0/0/0                         21603       1.065     0.05 / 0.43 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip      140/160   6/14/0/0/0                         22113       1.073     0.05 / 0.43 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip      136/160   8/15/0/0/0                         21928       1.074     0.05 / 0.41 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip      133/160   6/20/0/0/0                         21573       1.074     0.05 / 0.41 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip      139/160   7/12/0/0/0                         20802       1.074     0.07 / 0.43 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip      138/160   7/14/0/0/0                         20669       1.078     0.07 / 0.41 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip      144/160   7/8/0/0/0                         21676       1.080     0.05 / 0.41 m
+train_v2/runs/run7lr_ft/final.zip                    144/160   5/9/0/0/0                         21511       1.077     0.05 / 0.41 m
+
+== val_hairpin
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                        97/100   0/3/0/0/0                         19439       1.058     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip       91/100   5/4/0/0/0                         18362       1.073     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip       88/100   9/3/0/0/0                         18226       1.068     0.05 / 0.29 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip       97/100   1/2/0/0/0                         19445       1.066     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip       96/100   0/4/0/0/0                         19212       1.061     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip       97/100   0/3/0/0/0                         19502       1.069     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip       94/100   0/6/0/0/0                         19433       1.069     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip       93/100   0/7/0/0/0                         18936       1.072     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip       95/100   0/5/0/0/0                         19165       1.067     0.07 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip       97/100   0/3/0/0/0                         19562       1.074     0.07 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip       97/100   0/3/0/0/0                         19398       1.076     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/final.zip                     96/100   0/4/0/0/0                         19311       1.076     0.05 / 0.30 m
+
+== val_hairpin_styled
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                        48/60   11/1/0/0/0                          9015       1.050     0.05 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip       38/60   19/2/0/0/0                          6829       1.066     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip       40/60   17/3/0/0/0                          7814       1.067     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip       47/60   10/3/0/0/0                          8861       1.061     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip       49/60    7/4/0/0/0                          9090       1.057     0.05 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip       48/60    8/4/0/0/0                          9055       1.060     0.05 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip       50/60    7/3/0/0/0                          9207       1.057     0.07 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip       45/60   12/2/0/0/0                          7951       1.062     0.07 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip       46/60    5/9/0/0/0                          9086       1.056     0.07 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip       47/60    6/6/0/0/0                          8141       1.062     0.07 / 0.35 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip       51/60    6/2/0/0/0                          8743       1.066     0.05 / 0.35 m
+train_v2/runs/run7lr_ft/final.zip                     47/60    7/5/0/0/0                          8329       1.063     0.05 / 0.35 m
+
+== hard
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                        38/40    2/0/0/0/0                          6853       1.029     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip       37/40    2/1/0/0/0                          6949       1.050     0.05 / 0.30 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip       38/40    2/0/0/0/0                          6944       1.038     0.05 / 0.31 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip       40/40    0/0/0/0/0                          7163       1.034     0.05 / 0.32 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip       40/40    0/0/0/0/0                          7163       1.023     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip       38/40    0/2/0/0/0                          6857       1.029     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip       36/40    0/4/0/0/0                          6815       1.022     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip       33/40    2/5/0/0/0                          6272       1.027     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip       36/40    2/2/0/0/0                          6614       1.039     0.00 / 0.33 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip       37/40    1/2/0/0/0                          6740       1.045     0.05 / 0.34 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip       35/40    2/3/0/0/0                          6644       1.051     0.00 / 0.34 m
+train_v2/runs/run7lr_ft/final.zip                     36/40    2/2/0/0/0                          6674       1.049     0.05 / 0.34 m
+
+== icra
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run7_L/final.zip                         0/1     1/0/0/0/0                            40         -       0.14 / 0.62 m
+train_v2/runs/run7lr_ft/ckpt_51007296_steps.zip        0/1     1/0/0/0/0                            40         -       0.11 / 0.57 m
+train_v2/runs/run7lr_ft/ckpt_52007292_steps.zip        0/1     1/0/0/0/0                            40         -       0.10 / 0.57 m
+train_v2/runs/run7lr_ft/ckpt_53007288_steps.zip        0/1     1/0/0/0/0                            40         -       0.10 / 0.58 m
+train_v2/runs/run7lr_ft/ckpt_54007284_steps.zip        0/1     1/0/0/0/0                            40         -       0.14 / 0.59 m
+train_v2/runs/run7lr_ft/ckpt_55007280_steps.zip        0/1     1/0/0/0/0                            40         -       0.14 / 0.60 m
+train_v2/runs/run7lr_ft/ckpt_56007276_steps.zip        0/1     1/0/0/0/0                            40         -       0.10 / 0.59 m
+train_v2/runs/run7lr_ft/ckpt_57007272_steps.zip        0/1     1/0/0/0/0                            40         -       0.07 / 0.60 m
+train_v2/runs/run7lr_ft/ckpt_58007268_steps.zip        0/1     1/0/0/0/0                            40         -       0.11 / 0.60 m
+train_v2/runs/run7lr_ft/ckpt_59007264_steps.zip        0/1     1/0/0/0/0                            40         -       0.07 / 0.55 m
+train_v2/runs/run7lr_ft/ckpt_60007260_steps.zip        0/1     1/0/0/0/0                            40         -       0.05 / 0.56 m
+train_v2/runs/run7lr_ft/final.zip                      0/1     1/0/0/0/0                            40         -       0.07 / 0.56 m

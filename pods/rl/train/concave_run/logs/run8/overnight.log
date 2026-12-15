@@ -1,0 +1,17 @@
+[02:06:07] start: tag run8, 12 workers, 50000000 steps per run, seeds 0 1, cfg {"power_lat": 8.0, "wall_margin": 0.045, "max_laps": 3, "tip_share": 0.3}
+[02:06:07] precompute
+[02:07:10] train: teacher at 72% speed clean on 1200/1200 entries val: teacher at 72% speed clean on 520/520 entries 
+[02:07:10] train: run8_base_s0
+[03:31:51] done: at 50012160 steps after 81.1 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_base_s0/final.zip
+[03:31:51] train: run8_e2h_s0
+[04:56:59] done: at 50012160 steps after 81.6 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_e2h_s0/final.zip
+[04:56:59] train: run8_h2e_s0
+[06:21:34] done: at 50012160 steps after 81.1 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_h2e_s0/final.zip
+[06:21:34] train: run8_base_s1
+[07:46:12] done: at 50012160 steps after 81.1 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_base_s1/final.zip
+[07:46:12] train: run8_e2h_s1
+[09:11:22] done: at 50012160 steps after 81.6 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_e2h_s1/final.zip
+[09:11:22] train: run8_h2e_s1
+[10:36:13] done: at 50012160 steps after 81.3 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run8_h2e_s1/final.zip
+[10:36:13] evaluating 37 checkpoints
+[10:46:18] all done; results in logs/run8/final_eval.log

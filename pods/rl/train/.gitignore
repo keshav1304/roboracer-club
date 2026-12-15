@@ -1,0 +1,11 @@
+# RL training: keep big or regenerated files out of git
+*_cache/
+*_cache_run3/
+curriculum/
+__pycache__/
+concave_run/env_v2/tracks/generated/
+concave_run/train_v2/runs/
+concave_run/logs/**/*.json
+concave_run/logs/**/*.out
+concave_run/logs/smoke*/
+concave_run/deploy/*.npz

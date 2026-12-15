@@ -1,0 +1,20 @@
+[02:09:05] start: tag run3, 12 workers, phase 1 to 20000000 of a 50000000 plan, phase 2 30000000 more, cloning 1200000 steps at 0.85, pull fades by 0.4 of the plan, 1024 steps per worker per update
+[02:09:05] precompute
+[02:10:02] train: teacher at 72% speed clean on 1196/1196 entries val: teacher at 72% speed clean on 518/520 entries 
+[02:10:54] cloning speed: train: teacher at 85% speed clean on 1175/1196 entries val: teacher at 85% speed clean on 514/520 entries 
+[02:10:54] phase 1: run3_s0, cfg {}
+[02:47:09] done: at 20000004 steps after 32.7 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s0/final.zip
+[02:47:09] phase 1: run3_s1, cfg {}
+[03:23:04] done: at 20000004 steps after 32.5 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s1/final.zip
+[03:23:04] phase 1: run3_s2, cfg {"power_lat": 8.0, "wall_margin": 0.08}
+[03:59:12] done: at 20000004 steps after 32.6 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s2/final.zip
+[03:59:12] pick: evaluating 2 default checkpoints on validation
+[03:59:40] picked /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s1/final.zip (seed 1)
+[03:59:40] phase 2: run3_A from /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s1/final.zip, cfg {}
+[04:48:37] done: at 50007300 steps after 48.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_A/final.zip
+[04:48:37] phase 2: run3_B from /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_s1/final.zip, cfg {"power_lat": 8.0, "wall_margin": 0.08}
+[05:38:00] done: at 50007300 steps after 49.3 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_B/final.zip
+[05:38:00] phase 2: run3_G from train_v2/runs/run3_s2/final.zip, cfg {"power_lat": 8.0, "wall_margin": 0.08}
+[06:26:59] done: at 50007300 steps after 48.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run3_G/final.zip
+[06:26:59] final comparison: A, B and G on validation (each family), hard tracks, ICRA
+[06:27:49] all done; results in logs/run3/pick.log and logs/run3/final_eval.log

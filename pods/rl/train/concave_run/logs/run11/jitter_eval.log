@@ -1,0 +1,94 @@
+13440 episodes: 8 checkpoints x groups ['val_concave', 'val_concave_styled', 'val_hairpin', 'val_hairpin_styled', 'hard'], 14 processes
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+
+== val_concave
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run11_s0/ema_final.zip                 588/600   6/6/0/0/0                         88430       1.060     0.00 / 0.35 m
+train_v2/runs/run11_s0/final.zip                     578/600  21/1/0/0/0                         87306       1.067     0.00 / 0.35 m
+train_v2/runs/run11_s1/ema_final.zip                 591/600   9/0/0/0/0                         88575       1.043     0.00 / 0.35 m
+train_v2/runs/run11_s1/final.zip                     583/600  13/4/0/0/0                         87506       1.060     0.00 / 0.35 m
+train_v2/runs/run11_s2/ema_final.zip                 592/600   6/2/0/0/0                         88718       1.046     0.05 / 0.35 m
+train_v2/runs/run11_s2/final.zip                     591/600   9/0/0/0/0                         88360       1.048     0.00 / 0.35 m
+train_v2/runs/run10_ep7_e10_s0/final.zip             572/600  23/5/0/0/0                         86395       1.040     0.00 / 0.34 m
+train_v2/runs/run10_ep7_e10_s1/final.zip             586/600   9/5/0/0/0                         88098       1.009     0.00 / 0.36 m
+
+== val_concave_styled
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run11_s0/ema_final.zip                 464/480   4/12/0/0/0                         71336       1.081     0.00 / 0.40 m
+train_v2/runs/run11_s0/final.zip                     463/480  13/4/0/0/0                         71313       1.089     0.00 / 0.40 m
+train_v2/runs/run11_s1/ema_final.zip                 458/480  17/5/0/0/0                         70696       1.057     0.00 / 0.40 m
+train_v2/runs/run11_s1/final.zip                     460/480  10/10/0/0/0                         71247       1.073     0.00 / 0.40 m
+train_v2/runs/run11_s2/ema_final.zip                 455/480  12/13/0/0/0                         70946       1.062     0.00 / 0.39 m
+train_v2/runs/run11_s2/final.zip                     456/480  18/3/0/0/0                         68715       1.065     0.00 / 0.40 m
+train_v2/runs/run10_ep7_e10_s0/final.zip             449/480  16/15/0/0/0                         70039       1.054     0.00 / 0.39 m
+train_v2/runs/run10_ep7_e10_s1/final.zip             445/480  21/12/0/0/0                         68215       1.025     0.05 / 0.40 m
+
+== val_hairpin
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run11_s0/ema_final.zip                 297/300   2/1/0/0/0                         59086       1.058     0.00 / 0.30 m
+train_v2/runs/run11_s0/final.zip                     299/300   1/0/0/0/0                         59055       1.065     0.00 / 0.30 m
+train_v2/runs/run11_s1/ema_final.zip                 297/300   0/3/0/0/0                         58807       1.044     0.05 / 0.29 m
+train_v2/runs/run11_s1/final.zip                     296/300   1/3/0/0/0                         58785       1.061     0.05 / 0.29 m
+train_v2/runs/run11_s2/ema_final.zip                 295/300   3/2/0/0/0                         58639       1.039     0.05 / 0.30 m
+train_v2/runs/run11_s2/final.zip                     292/300   4/4/0/0/0                         58259       1.044     0.00 / 0.30 m
+train_v2/runs/run10_ep7_e10_s0/final.zip             283/300  17/0/0/0/0                         57256       1.040     0.00 / 0.27 m
+train_v2/runs/run10_ep7_e10_s1/final.zip             297/300   0/3/0/0/0                         59025       1.003     0.00 / 0.30 m
+
+== val_hairpin_styled
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run11_s0/ema_final.zip                 158/180  14/8/0/0/0                         29376       1.057     0.05 / 0.34 m
+train_v2/runs/run11_s0/final.zip                     163/180  16/1/0/0/0                         29895       1.065     0.00 / 0.32 m
+train_v2/runs/run11_s1/ema_final.zip                 158/180  17/5/0/0/0                         28914       1.038     0.00 / 0.32 m
+train_v2/runs/run11_s1/final.zip                     167/180  10/3/0/0/0                         30388       1.056     0.00 / 0.32 m
+train_v2/runs/run11_s2/ema_final.zip                 163/180  14/3/0/0/0                         29872       1.035     0.00 / 0.32 m
+train_v2/runs/run11_s2/final.zip                     162/180  18/0/0/0/0                         29172       1.042     0.05 / 0.32 m
+train_v2/runs/run10_ep7_e10_s0/final.zip             161/180  19/0/0/0/0                         29582       1.036     0.00 / 0.32 m
+train_v2/runs/run10_ep7_e10_s1/final.zip             157/180  19/4/0/0/0                         28966       1.006     0.00 / 0.34 m
+
+== hard
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run11_s0/ema_final.zip                 116/120   4/0/0/0/0                         21190       1.030     0.00 / 0.28 m
+train_v2/runs/run11_s0/final.zip                     111/120   8/1/0/0/0                         20484       1.041     0.00 / 0.28 m
+train_v2/runs/run11_s1/ema_final.zip                 112/120   7/1/0/0/0                         20630       1.015     0.00 / 0.29 m
+train_v2/runs/run11_s1/final.zip                     113/120   5/2/0/0/0                         20556       1.034     0.00 / 0.29 m
+train_v2/runs/run11_s2/ema_final.zip                 106/120  13/1/0/0/0                         19763       1.007     0.00 / 0.29 m
+train_v2/runs/run11_s2/final.zip                     110/120  10/0/0/0/0                         20862       1.015     0.00 / 0.29 m
+train_v2/runs/run10_ep7_e10_s0/final.zip             104/120  15/1/0/0/0                         20061       1.029     0.00 / 0.27 m
+train_v2/runs/run10_ep7_e10_s1/final.zip             113/120   5/2/0/0/0                         21061       0.997     0.00 / 0.29 m
+
+== clean per jittered repeat, summed over ['val_concave', 'val_concave_styled', 'val_hairpin', 'val_hairpin_styled'] (spread = how much is luck)
+train_v2/runs/run11_s0/ema_final.zip                 [499, 501, 507]  mean 502.3
+train_v2/runs/run11_s0/final.zip                     [501, 500, 502]  mean 501.0
+train_v2/runs/run11_s1/ema_final.zip                 [503, 500, 501]  mean 501.3
+train_v2/runs/run11_s1/final.zip                     [501, 500, 505]  mean 502.0
+train_v2/runs/run11_s2/ema_final.zip                 [502, 499, 504]  mean 501.7
+train_v2/runs/run11_s2/final.zip                     [502, 497, 502]  mean 500.3
+train_v2/runs/run10_ep7_e10_s0/final.zip             [485, 488, 492]  mean 488.3
+train_v2/runs/run10_ep7_e10_s1/final.zip             [498, 497, 490]  mean 495.0

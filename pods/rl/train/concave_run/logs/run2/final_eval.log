@@ -1,0 +1,49 @@
+682 episodes: 2 checkpoints x groups ['val_concave', 'val_hairpin', 'hard', 'icra'], 14 processes
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+/Users/nathanielgao/RoboRacers/f1tenth_gym/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+
+== val_concave
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run2_A/final.zip                       173/200  10/17/0/0/0                         27375       1.042     0.00 / 0.36 m
+train_v2/runs/run2_B/final.zip                       186/200   0/14/0/0/0                         28454       1.031     0.07 / 0.40 m
+
+== val_hairpin
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run2_A/final.zip                        80/100   8/12/0/0/0                         17744       1.058     0.00 / 0.32 m
+train_v2/runs/run2_B/final.zip                        94/100   0/6/0/0/0                         18939       1.035     0.05 / 0.35 m
+
+== hard
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run2_A/final.zip                        21/40    7/12/0/0/0                          5018       1.030     0.00 / 0.32 m
+train_v2/runs/run2_B/final.zip                        31/40    2/7/0/0/0                          6007       1.004     0.07 / 0.34 m
+
+== icra
+checkpoint                                           clean   crashes (wall/slide/spin/stall/power)   metres   lap/teacher   clearance min/median
+train_v2/runs/run2_A/final.zip                         0/1     1/0/0/0/0                            33         -       0.14 / 0.58 m
+train_v2/runs/run2_B/final.zip                         0/1     0/1/0/0/0                            34         -       0.25 / 0.70 m

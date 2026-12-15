@@ -1,0 +1,12 @@
+[02:26:28] start: tag run11, 12 workers, 50000000 steps per run, seeds 0 1 2, battery 65%
+[02:26:28] precompute
+[02:27:28] train: teacher at 72% speed clean on 1200/1200 entries val: teacher at 72% speed clean on 520/520 entries 
+[02:27:28] train: run11_s0, battery 66%
+[04:10:19] done: at 50012160 steps after 98.7 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run11_s0/final.zip, battery 73%
+[04:10:19] train: run11_s1, battery 73%
+[05:53:13] done: at 50012160 steps after 98.8 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run11_s1/final.zip, battery 83%
+[05:53:13] train: run11_s2, battery 83%
+[07:36:25] done: at 50012160 steps after 99.1 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run11_s2/final.zip, battery 92%
+[07:36:25] evaluating 36 checkpoints + 3 baselines -> logs/run11/final_eval.log, battery 92%
+[07:50:01] jittered evaluation (3 repeats) of 6 finals + run10 ep7 s0/s1, battery 94%
+[07:58:19] all done; results in logs/run11/final_eval.log and logs/run11/jitter_eval.log, battery 95%

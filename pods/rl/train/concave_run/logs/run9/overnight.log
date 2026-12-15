@@ -1,0 +1,12 @@
+[01:10:58] start: tag run9, 12 workers, 50000000 steps per run, arms ep15_e10 ep7_e10 ep15_e5, seeds 0, battery 100%
+[01:10:58] precompute
+[01:11:53] train: teacher at 72% speed clean on 1200/1200 entries val: teacher at 72% speed clean on 520/520 entries 
+[01:11:53] train: run9_ep15_e10_s0 (max_steps 300, 10 epochs), battery 100%
+[02:37:26] done: at 50012160 steps after 81.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run9_ep15_e10_s0/final.zip, battery 62%
+[02:37:26] train: run9_ep7_e10_s0 (max_steps 150, 10 epochs), battery 62%
+[04:26:12] done: at 50012160 steps after 103.7 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run9_ep7_e10_s0/final.zip, battery 31%
+[04:26:12] train: run9_ep15_e5_s0 (max_steps 300, 5 epochs), battery 31%
+[04:56:39] cancelled the queued second seed of ep7_e10: run3 in eco ends about 07:45, a second seed would end about 11:00 (past the 8-9am limit)
+[06:51:38] done: at 50012160 steps after 136.7 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run9_ep15_e5_s0/final.zip, battery 32%
+[06:51:38] evaluating 21 checkpoints -> logs/run9/final_eval.log, battery 32%
+[06:57:35] all done; results in logs/run9/final_eval.log, battery 27%

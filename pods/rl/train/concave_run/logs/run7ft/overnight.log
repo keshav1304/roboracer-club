@@ -1,0 +1,3 @@
+[12:45:13] fine-tune run7_L/final.zip on hairpin_styled only, 10000000 steps, cfg {"power_lat": 8.0, "wall_margin": 0.08, "max_laps": 3, "tip_share": 0.3}
+[13:08:11] done: at 60009732 steps after 22.9 min, saved /Users/nathanielgao/RoboRacers/roboracer-club/pods/rl/train/concave_run/train_v2/runs/run7ft_hp/final.zip
+[13:11:11] all done; results in logs/run7ft/final_eval.log
