@@ -40,7 +40,8 @@ ap.add_argument('--power-limit', type=float, default=0.0)
 ap.add_argument('--log-dir', default='.')
 a = ap.parse_args()
 P = dict(np.load(a.policy))
-assert int(P.get('obs_version', 1)) == 2, 'this node runs env_v2 policies; use rl_deploy_node.py for P5'
+assert int(P.get('obs_version', 1)) in (2, 3), 'this node runs env_v2 policies; use rl_deploy_node.py for P5'
+POOL = str(P.get('scan_pool', 'mean'))              # run11: 'meanmin' (obs v3) adds 108 min-pooled bins
 HZ, DT = float(P['control_hz']), 1.0 / float(P['control_hz'])
 MAXT, MAXS, L = float(P['max_throttle']), float(P['max_steer']), float(P['wheelbase'])
 BRAKE, MIN_T = float(P['brake_zone']), float(P['min_drive_throttle'])
@@ -51,7 +52,11 @@ def preprocess_scan(ranges):
     scan = np.asarray(ranges, dtype=np.float32)
     mr = float(P['max_range'])
     scan = np.clip(np.nan_to_num(scan, nan=mr, posinf=mr, neginf=0.0), 0.0, mr)
-    return np.array([c.mean() for c in np.array_split(scan, int(P['lidar_bins']))], dtype=np.float32) / mr
+    parts = np.array_split(scan, int(P['lidar_bins']))
+    bins = [np.array([c.mean() for c in parts], dtype=np.float32) / mr]
+    if POOL == 'meanmin':
+        bins.append(np.array([c.min() for c in parts], dtype=np.float32) / mr)
+    return np.concatenate(bins)
 
 
 def actor(obs):

@@ -1,0 +1,64 @@
+"""Before training: build the bank's tracks, compute every entry's teacher line once (cached on disk), and
+check the teacher at the cloning speed drives every entry cleanly, since that is what the policy copies first.
+
+  python track_bank/precompute.py                  # every bank.py entry (1200 training + 520 validation)
+  python track_bank/precompute.py --speed 0.72 --procs 12
+
+Teacher lines are cached in env_v2/tracks/generated/teacher under each track's name and point count. If a
+generator or wall_styles.py changes, delete that folder, or a track with an unchanged point count reuses a stale
+line (styled tracks keep their plain twin's path, so their line also depends on the walls).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from multiprocessing import Pool
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, HERE)
+
+import bank as B                                                          # noqa: E402
+
+
+def check(job):
+    entry, speed, laps = job
+    from race_env_v2 import make_env
+    import vehicle as V
+    env = make_env(bank=[entry], randomize=False, random_start=False, seed=7, model=V.MODEL_TWIN)
+    env.reset()                                                           # computes (or loads) the teacher line
+    while True:
+        _, _, term, trunc, info = env.step(env.expert_action(speed))
+        if term or trunc or info['laps'] >= laps:
+            break
+    why = 'wall' if info['wall'] else 'slide' if info['slide'] else 'spin' if info['spin'] else 'stall' if info['stall'] else ''
+    return B.entry_name(entry), (not info['crash']) and info['laps'] >= laps, why
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--speed', type=float, default=0.72)
+    ap.add_argument('--laps', type=int, default=3)
+    ap.add_argument('--procs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument('--limit', type=int, default=0)
+    a = ap.parse_args()
+    t = time.time()
+    tr, va = B.train_entries(), B.val_entries()                           # also builds any missing tracks
+    groups = [('train', tr[:a.limit] if a.limit else tr), ('val', va[:a.limit] if a.limit else va)]
+    ok = True
+    report = {}
+    with Pool(a.procs) as pool:
+        for g, ents in groups:
+            res = pool.map(check, [(e, a.speed, a.laps) for e in ents], chunksize=4)
+            bad = [(n, w) for n, c, w in res if not c]
+            report[g] = {'n': len(res), 'clean': len(res) - len(bad), 'failed': bad}
+            print(f'{g}: teacher at {a.speed:.0%} speed clean on {len(res) - len(bad)}/{len(res)} entries'
+                  + (f'; failed: {bad}' if bad else ''), flush=True)
+            ok &= not bad or g != 'train'
+    with open(os.path.join(HERE, 'precompute_report.json'), 'w') as f:
+        json.dump(report, f, indent=1)
+    print(f'done in {(time.time() - t) / 60:.1f} min', flush=True)
+    sys.exit(0 if ok else 1)

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import sys
 
 import gymnasium as gym
@@ -64,12 +65,16 @@ class RaceEnvV2(gym.Env):
                  tracks_per_worker: int = 40, max_steps: int = 3000, max_laps: int = 10, gamma: float = 0.995,
                  timing: bool = True, model: int | None = None, holdout=T.HOLDOUT,
                  focus_track: str | None = None, focus_share: float = 0.0,
-                 power_lat: float | None = None, power_thr: float = 0.25, wall_margin: float = 0.0):
+                 power_lat: float | None = None, power_thr: float = 0.25, wall_margin: float = 0.0,
+                 bank: list | None = None, tip_share: float = 0.0, tip_seconds=(2.0, 3.0),
+                 scan_pool: str = 'mean'):
         super().__init__()
         unknown = set(reward_weights or {}) - set(REWARD_WEIGHTS)
         if unknown:
             raise ValueError(f'unknown reward weights {sorted(unknown)}; have {sorted(REWARD_WEIGHTS)}')
         self.w = dict(REWARD_WEIGHTS, **(reward_weights or {}))
+        assert scan_pool in C.SCAN_POOLS, scan_pool
+        self.scan_pool = scan_pool                           # run11: 'meanmin' adds 108 min-pooled bins (obs v3)
         self.randomize, self.random_start, self.empirical_share = randomize, random_start, empirical_share
         self.slide_is_crash, self.use_envelope, self.grip_shield = slide_is_crash, use_envelope, grip_shield
         self.max_steps, self.max_laps, self.gamma, self.timing = max_steps, max_laps, gamma, timing
@@ -84,8 +89,14 @@ class RaceEnvV2(gym.Env):
         # optional room around the collision box (m): a wall closer than this to the car's outline is a crash. In AutoDRIVE
         # pure pursuit and P5 never came closer than 0.10 m, the end to end policies rode at 0 to 0.05 m and touched there
         self.wall_margin, self._edt_m = wall_margin, (None, None)
+        # optional targeted starts (run7): tip_share of random-start episodes begin tip_seconds (of the teacher's
+        # driving) before one of the track's slowest teacher corners, on the teacher's line at 60-100 % of its speed
+        # there, so the hard corners (the styled hairpins' pointed tips) get practised far more often
+        self.tip_share, self.tip_seconds = tip_share, tuple(tip_seconds)
         self._rng0 = np.random.default_rng(seed)
-        if tracks is None:                                   # training bank, a fixed subset per worker
+        if bank is not None:                                 # (folder, mirror, reverse) entries given by the trainer
+            self.bank = [tuple(b) for b in bank]
+        elif tracks is None:                                 # training bank, a fixed subset per worker
             bank = T.training_bank(n_generated, holdout=tuple(holdout or ()))
             pick = self._rng0.choice(len(bank), size=min(tracks_per_worker, len(bank)), replace=False)
             real = [b for b in bank if not os.path.basename(b[0]).startswith('gen')]
@@ -96,9 +107,13 @@ class RaceEnvV2(gym.Env):
                 folder = T.REAL.get(name) or (T.ensure_generated(int(name[3:])) if name.startswith('gen') else name)
                 self.bank.append((folder, name.endswith('_m'), name.endswith('_r')))
         self._cache = {}
+        # optional curriculum (run8): set_family_weights() picks each episode's family by weight first, then an
+        # entry of that family from this worker's bank. None (the default) = uniform over the bank, as before.
+        self.fam_weights, self._fam_idx = None, None
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
-        low = np.concatenate([np.zeros(C.LIDAR_BINS + 1), -np.ones(5)]).astype(np.float32)
-        self.observation_space = spaces.Box(low, np.ones(C.OBS_DIM, np.float32), dtype=np.float32)
+        n_scan = C.obs_dim(scan_pool) - 6
+        low = np.concatenate([np.zeros(n_scan + 1), -np.ones(5)]).astype(np.float32)
+        self.observation_space = spaces.Box(low, np.ones(C.obs_dim(scan_pool), np.float32), dtype=np.float32)
         self._seed = seed
         self.car = None
 
@@ -116,6 +131,24 @@ class RaceEnvV2(gym.Env):
     def set_shaping(self, k: float):
         self.w['shaping'] = float(k)
 
+    def set_family_weights(self, weights):
+        """{family: weight} for the run8 curriculum (families as in bank.py, e.g. concave_styled), or None."""
+        self.fam_weights = {k: float(v) for k, v in weights.items()} if weights else None
+
+    def _pick_entry(self, r):
+        if not self.fam_weights:
+            return int(r.integers(len(self.bank)))
+        if self._fam_idx is None:
+            self._fam_idx = {}
+            for i, b in enumerate(self.bank):
+                self._fam_idx.setdefault(re.sub(r'_\d+$', '', os.path.basename(b[0])), []).append(i)
+        fams = [f for f in self._fam_idx if self.fam_weights.get(f, 0.0) > 0]
+        if not fams:
+            return int(r.integers(len(self.bank)))
+        p = np.array([self.fam_weights[f] for f in fams]); p = p / p.sum()
+        idx = self._fam_idx[fams[int(r.choice(len(fams), p=p))]]
+        return idx[int(r.integers(len(idx)))]
+
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed if seed is not None else self._seed)
         self._seed = None
@@ -123,7 +156,7 @@ class RaceEnvV2(gym.Env):
         if self.focus is not None and r.uniform() < self.focus_share:
             self.track = self._track(self.focus)
         else:
-            self.track = self._track(self.bank[int(r.integers(len(self.bank)))])
+            self.track = self._track(self.bank[self._pick_entry(r)])
         model = self.fixed_model if self.fixed_model is not None else (
             V.MODEL_EMPIRICAL if r.uniform() < self.empirical_share else V.MODEL_TWIN)
         self.params = V.sample_params(r, model, self.randomize)
@@ -138,15 +171,18 @@ class RaceEnvV2(gym.Env):
         self.obs_delay = u(TIMING['obs_delay']) if self.timing else 0.0
         # start
         tr = self.track
+        tip = self.random_start and self.tip_share > 0 and r.uniform() < self.tip_share
         for _ in range(50):
-            if self.random_start:
+            if tip:
+                x, y, yaw, v0 = self._tip_start(tr, r)
+            elif self.random_start:
                 s0 = float(r.uniform(0, tr.length))
                 i = int(round(s0 / 0.1)) % tr.n
                 ey = float(r.uniform(-1, 1)) * max(0.0, 0.6 * (min(tr.wr[i], tr.wl[i]) - 0.3))
                 x, y, yaw, i = tr.pose_at(s0, ey, float(r.uniform(-0.2, 0.2)))
                 v0 = float(r.uniform(0.0, 5.0)) if r.uniform() < 0.7 else 0.0
             else:
-                x, y, yaw, i = tr.pose_at(0.0)
+                x, y, yaw, i = tr.pose_at(self._fixed_start_s(tr))
                 v0 = 0.0
             if all(tr.free(x + dx, y + dy, 0.2) for dx, dy in ((0, 0), (0.25 * math.cos(yaw), 0.25 * math.sin(yaw)),
                                                                (-0.25 * math.cos(yaw), -0.25 * math.sin(yaw)))):
@@ -167,6 +203,66 @@ class RaceEnvV2(gym.Env):
         return obs, self._info_base()
 
     # ---- helpers --------------------------------------------------------------------------------
+    @staticmethod
+    def _tips(th):
+        """Indices on the teacher line of the track's hard corners: local speed minima (over +-2 m) no faster
+        than 1.3 x the lap's slowest point. Cached on the teacher."""
+        if getattr(th, '_tips', None) is None:
+            v, n = th.v, len(th.v)
+            w = 20
+            idx = [i for i in range(n) if v[i] <= v[np.arange(i - w, i + w + 1) % n].min() + 1e-9
+                   and v[i] <= 1.3 * v.min()]
+            keep = []                                            # one index per flat minimum
+            for i in idx:
+                if not keep or i - keep[-1] > w:
+                    keep.append(i)
+            if len(keep) > 1 and keep[0] + n - keep[-1] <= w:
+                keep.pop()
+            th._tips = keep or [int(np.argmin(v))]
+        return th._tips
+
+    def _tip_start(self, tr, r):
+        """A start tip_seconds before a random hard corner: (x, y, yaw, speed), on the teacher's line with a
+        little noise."""
+        th = tr.teacher
+        n = len(th.xy)
+        tips = self._tips(th)
+        j = int(tips[int(r.integers(len(tips)))])
+        back, t = float(r.uniform(*self.tip_seconds)), 0.0
+        while t < back:                                          # walk back along the line by teacher time
+            j = (j - 1) % n
+            t += 0.1 / max(float(th.v[j]), 0.5)
+        dx, dy = th.xy[(j + 1) % n] - th.xy[j - 1]
+        yaw = math.atan2(dy, dx) + float(r.uniform(-0.05, 0.05))
+        off = float(r.normal(0.0, 0.05))
+        x, y = th.xy[j, 0] - off * math.sin(yaw), th.xy[j, 1] + off * math.cos(yaw)
+        return x, y, yaw, float(th.v[j]) * float(r.uniform(0.6, 1.0))
+
+    @staticmethod
+    def _fixed_start_s(tr, straight_r=3.0):
+        """Where a fixed start puts the car: the real tracks' own spawn (s = 0), and on generated tracks the middle
+        of the longest stretch curving no tighter than straight_r, since their s = 0 can sit in a tight corner
+        (concave run: 2 of the best policy's 23 validation crashes came within 1.5 m of the spawn)."""
+        if tr.folder in T.REAL.values():
+            return 0.0
+        if getattr(tr, 'start_s', None) is None:
+            h = np.unwrap(np.arctan2(tr.ty, tr.tx))
+            k = np.abs(np.gradient(h)) / 0.1
+            k = np.convolve(np.r_[k[-5:], k, k[:5]], np.ones(11) / 11, 'same')[5:-5]
+            low = k < 1 / straight_r
+            if low.all() or not low.any():
+                tr.start_s = 0.0
+            else:
+                first = int(np.argmin(low))                       # start scanning just after a curved point
+                run, best, best_i = 0, 0, 0
+                for j in range(1, tr.n + 1):
+                    idx = (first + j) % tr.n
+                    run = run + 1 if low[idx] else 0
+                    if run > best:
+                        best, best_i = run, idx
+                tr.start_s = float(((best_i - best / 2) % tr.n) * 0.1)
+        return tr.start_s
+
     def _ey(self, x, y):
         return self.track.project(x, y, self.prev_i)[1]
 
@@ -185,7 +281,8 @@ class RaceEnvV2(gym.Env):
         v_meas = v * (1.0 + r.normal(0.0, SENSOR['speed_noise'])) if self.randomize else v
         self.v_hist = [v_meas] + self.v_hist[:2]
         self.v_obs = v_meas
-        return C.build_observation(scan, v_meas, self.last_steer, self.last_thr_action, yaw_rate, self.v_hist)
+        return C.build_observation(scan, v_meas, self.last_steer, self.last_thr_action, yaw_rate, self.v_hist,
+                                   self.scan_pool)
 
     def _info_base(self):
         p = self.params
@@ -193,10 +290,10 @@ class RaceEnvV2(gym.Env):
                 'mu': float(p[V.IDX['mu']]), 'k_couple': float(p[V.IDX['k_couple']]),
                 'delay_s': float(p[V.IDX['delay_s']]), 'teacher_lap': self.track.teacher.lap_time}
 
-    def expert_action(self) -> np.ndarray:
-        """The teacher's action for the current (true) state."""
+    def expert_action(self, speed_scale: float = 1.0) -> np.ndarray:
+        """The teacher's action for the current (true) state, its planned speeds scaled by speed_scale."""
         c = self.car
-        return self.track.teacher.action(c.x, c.y, c.yaw, c.speed, self.use_envelope)
+        return self.track.teacher.action(c.x, c.y, c.yaw, c.speed, self.use_envelope, speed_scale)
 
     # ---- step -------------------------------------------------------------------------------------
     def step(self, action):

@@ -12,6 +12,14 @@ c_i + e_i n_i, e_i bounded by the widths, and the sum of squared second differen
 bounded least squares. That is the classic outside-inside-outside line. Minimum curvature is close to
 minimum time on tracks like ours; RL is left to find the rest (late apexes, where to brake).
 
+Refinement (concave run). Solved once from the centre line, the line hugs the inside of tight hairpins: there
+the centre-line normals cross, and moving points outward spreads them apart, which the squared second
+differences count as more bending (ICRA's top hairpin came out at a 0.26 m radius, tighter than the car can
+turn). refine_line re-solves REFINE_ITERS times, each round from the previous line resampled every 0.1 m, with
+its own normals and the room to the walls measured on the map, never letting any stretch get closer to a wall
+than it was. On ICRA that gives the outside-inside-outside hairpin (radius 0.75 m) and a teacher lap of 10.6 s
+instead of 12.4 s.
+
 Speed plan. v <= sqrt(f * lim(wheel) / |kappa|) where lim is the nominal grip by wheel angle
 (contract.nominal_limit) and f a safety factor, then a forward pass with the friction-limited drive
 (5.4 - 0.273 v m/s^2) and a backward pass with the throttle-0 brake (4.1 + 0.273 v), both reduced by
@@ -27,7 +35,10 @@ import numpy as np
 from contract import MAX_STEER, MAX_THROTTLE, WHEELBASE, commands_to_action, nominal_limit
 
 MARGIN = 0.35            # m from the wall to the line's centre (car half width 0.155 + room)
+REFINE_ITERS = 8         # 0 = Rubi's single solve from the centre line
+REFINE_BUFFER = 0.08     # extra room kept while refining, so the line still clears MARGIN after resampling
 V_PER_THR = 24.4         # settled speed per unit throttle (twin and AutoDRIVE)
+LOOK_RADIUS = 1.2        # lookahead never past this x the tightest radius in the next 1.5 m (0 = off; hairpins, run4)
 A_DRIVE, A_BRAKE, DRAG = 5.4, 4.1, 0.273
 
 
@@ -58,6 +69,71 @@ def min_curvature_offsets(cx, cy, wr, wl, step=2, margin=MARGIN):
     sol = lsq_linear(A.tocsr(), b, bounds=(lo, hi), method='trf', lsmr_tol='auto', max_iter=200)
     e = np.interp(np.arange(len(cx)), np.append(idx, len(cx)), np.append(sol.x, sol.x[0]))
     return e
+
+
+def resample_closed(xy, ds):
+    """Closed polyline resampled at (almost exactly) ds spacing."""
+    q = np.vstack([xy, xy[:1]])
+    sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+    t = np.arange(0, sd[-1] - 1e-9, sd[-1] / round(sd[-1] / ds))
+    return np.stack([np.interp(t, sd, q[:, 0]), np.interp(t, sd, q[:, 1])], 1)
+
+
+def edt_at(track, xy):
+    r = ((xy[:, 1] - track.oy) / track.res).astype(int)
+    c = ((xy[:, 0] - track.ox) / track.res).astype(int)
+    return track.edt[np.clip(r, 0, track.edt.shape[0] - 1), np.clip(c, 0, track.edt.shape[1] - 1)]
+
+
+def room(track, xy, nrm, clearance, reach=3.0, h=0.02):
+    """Distance each point can move along +nrm (left) and -nrm (right) and keep `clearance` from every wall."""
+    e = np.arange(h, reach, h)
+    out = []
+    for sgn in (1, -1):
+        p = xy[:, None, :] + sgn * e[None, :, None] * nrm[:, None, :]
+        good = edt_at(track, p.reshape(-1, 2)).reshape(p.shape[:2]) >= clearance
+        first_bad = np.where(good.all(1), len(e), np.argmin(good, 1))
+        out.append(np.where(first_bad > 0, e[np.maximum(first_bad - 1, 0)], 0.0))
+    return out[0], out[1]
+
+
+def refine_line(track, xy, margin=MARGIN, iters=REFINE_ITERS, buffer=REFINE_BUFFER, ds=0.1):
+    """Re-solve the minimum-curvature line from itself (see the module docstring)."""
+    xy = resample_closed(xy, ds)
+    for _ in range(iters):
+        tg = np.roll(xy, -1, 0) - np.roll(xy, 1, 0)
+        tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+        nrm = np.stack([-tg[:, 1], tg[:, 0]], 1)
+        wl, wr = room(track, xy, nrm, margin + buffer)
+        wl, wr = np.maximum(wl, 0.01), np.maximum(wr, 0.01)
+        # min_curvature_offsets takes widths to the wall and subtracts margin; pass room + margin
+        e = min_curvature_offsets(xy[:, 0], xy[:, 1], wr + margin, wl + margin, step=1, margin=margin)
+        floor = np.minimum(margin, edt_at(track, xy)) - 1e-3                # never closer to a wall than before
+        keep = np.ones(len(xy))
+        for _ in range(6):
+            bad = edt_at(track, xy + (keep * e)[:, None] * nrm) < floor
+            if not bad.any():
+                break
+            w = np.convolve(np.r_[bad[-6:], bad, bad[:6]].astype(float), np.hanning(13), 'same')[6:-6]
+            keep = np.clip(keep - np.minimum(1, w), 0, 1)                 # pull the offending stretch back
+        moved = xy + (keep * e)[:, None] * nrm
+        if (edt_at(track, moved) < floor).any():
+            break
+        xy = resample_closed(moved, ds)
+    return xy
+
+
+def centre_offsets(track, xy):
+    """The line's lateral offset at every centre-line index, as track.project measures the car's (for shaping)."""
+    acc, cnt = np.zeros(track.n), np.zeros(track.n)
+    i = None
+    for x, y in xy:
+        _, ey, i = track.project(x, y, i)
+        acc[i] += ey
+        cnt[i] += 1
+    have = np.flatnonzero(cnt)
+    vals = acc[have] / cnt[have]
+    return np.interp(np.arange(track.n), np.r_[have - track.n, have, have + track.n], np.tile(vals, 3))
 
 
 def speed_plan(xy, safety=0.85, v_top=0.32 * V_PER_THR):
@@ -109,6 +185,23 @@ class Teacher:
         lx = track.cx - self.ey * track.ty
         ly = track.cy + self.ey * track.tx
         xy = np.stack([lx, ly], 1)
+        if REFINE_ITERS:
+            rpath = path and path.replace('.npy', f'_it{REFINE_ITERS}.npz')
+            ref = None
+            if rpath and os.path.isfile(rpath):
+                try:
+                    z = np.load(rpath)
+                    ref = (z['xy'], z['ey']) if len(z['ey']) == track.n else None
+                except (OSError, ValueError, KeyError):
+                    ref = None
+            if ref is None:
+                rxy = refine_line(track, xy, margin)
+                ref = (rxy, centre_offsets(track, rxy))
+                if rpath:
+                    tmp = rpath + f'.{os.getpid()}.npz'
+                    np.savez(tmp, xy=ref[0], ey=ref[1])
+                    os.replace(tmp, rpath)
+            xy, self.ey = ref
         # resample the line itself every 0.1 m
         q = np.vstack([xy, xy[:1]])
         sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
@@ -129,7 +222,8 @@ class Teacher:
 
     def commands(self, x, y, yaw, v, speed_scale=1.0):
         """Pure pursuit on the teacher line: (steering_command, throttle_command). Lookahead 0.5 m + 0.25 s
-        of travel, as the club's pure pursuit."""
+        of travel, as the club's pure pursuit, shortened before tight bends (LOOK_RADIUS): a lookahead longer than
+        the bend's radius aims across the inside of a hairpin and clipped its wall on 30 entries at 85 % speed."""
         n = len(self.xy)
         if self._i is None:
             d2 = (self.xy[:, 0] - x) ** 2 + (self.xy[:, 1] - y) ** 2
@@ -140,6 +234,9 @@ class Teacher:
         i = int(idx[int(np.argmin(d2))])
         self._i = i
         la = 0.5 + 0.25 * max(0.0, v)
+        if LOOK_RADIUS:
+            kmax = float(np.max(self.k[np.arange(i, i + 15) % n]))
+            la = max(0.25, min(la, LOOK_RADIUS / max(kmax, 1e-6)))
         tx, ty = self.xy[int((i + round(la / 0.1)) % n)]
         dx, dy = tx - x, ty - y
         xc, yc = math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy

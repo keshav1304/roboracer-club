@@ -133,16 +133,41 @@ OBS_FIELDS = (['lidar'] * LIDAR_BINS
 OBS_DIM = len(OBS_FIELDS)   # 114
 
 
+def _clean_scan(ranges) -> np.ndarray:
+    scan = np.asarray(ranges, dtype=np.float32)
+    return np.clip(np.nan_to_num(scan, nan=MAX_RANGE, posinf=MAX_RANGE, neginf=0.0), 0.0, MAX_RANGE)
+
+
 def preprocess_scan(ranges) -> np.ndarray:
     """1081 (or any number of) LiDAR ranges -> 108 values in 0..1. Same as the v1 contract."""
-    scan = np.asarray(ranges, dtype=np.float32)
-    scan = np.clip(np.nan_to_num(scan, nan=MAX_RANGE, posinf=MAX_RANGE, neginf=0.0), 0.0, MAX_RANGE)
+    scan = _clean_scan(ranges)
     bins = np.array([c.mean() for c in np.array_split(scan, LIDAR_BINS)], dtype=np.float32)
     return bins / MAX_RANGE
 
 
+def preprocess_scan_min(ranges) -> np.ndarray:
+    """run11 (obs v3): the closest return in each of the same 108 bins, in 0..1. Keeps wall edges and pocket tips
+    that the mean blurs."""
+    scan = _clean_scan(ranges)
+    bins = np.array([c.min() for c in np.array_split(scan, LIDAR_BINS)], dtype=np.float32)
+    return bins / MAX_RANGE
+
+
+# run11: scan_pool 'mean' = the v2 observation (114). 'meanmin' = obs v3 (222): 108 mean bins, 108 min bins, then
+# the same 6 numbers as v2.
+SCAN_POOLS = ('mean', 'meanmin')
+
+
+def obs_dim(pool: str = 'mean') -> int:
+    return OBS_DIM + (LIDAR_BINS if pool == 'meanmin' else 0)
+
+
+def pool_of_dim(n: int) -> str:
+    return {OBS_DIM: 'mean', OBS_DIM + LIDAR_BINS: 'meanmin'}[int(n)]
+
+
 def build_observation(ranges, speed: float, last_steer: float, last_thr_action: float,
-                      yaw_rate: float, speed_hist) -> np.ndarray:
+                      yaw_rate: float, speed_hist, pool: str = 'mean') -> np.ndarray:
     """The v2 observation. speed_hist = (v_now, v_prev, v_prev2), all from odometry, one control step apart.
     yaw_rate is the heading change over the last control step divided by its length (not /odom twist,
     so the deploy node can build the same number from poses)."""
@@ -151,12 +176,13 @@ def build_observation(ranges, speed: float, last_steer: float, last_thr_action: 
     acc_prev = (v1 - v2) / DT_CONTROL / ACCEL_NORM
     tail = [np.clip(speed / SPEED_NORM, 0.0, 1.0), np.clip(last_steer, -1, 1), np.clip(last_thr_action, -1, 1),
             np.clip(yaw_rate / YAW_RATE_NORM, -1, 1), np.clip(acc_now, -1, 1), np.clip(acc_prev, -1, 1)]
-    return np.concatenate([preprocess_scan(ranges), np.asarray(tail, np.float32)]).astype(np.float32)
+    scan = [preprocess_scan(ranges)] + ([preprocess_scan_min(ranges)] if pool == 'meanmin' else [])
+    return np.concatenate(scan + [np.asarray(tail, np.float32)]).astype(np.float32)
 
 
-def metadata() -> dict:
+def metadata(pool: str = 'mean') -> dict:
     """Everything the deploy node needs, written into the exported .npz."""
-    return dict(obs_version=OBS_VERSION, wheelbase=WHEELBASE, max_steer=MAX_STEER, max_throttle=MAX_THROTTLE,
+    return dict(obs_version=OBS_VERSION if pool == 'mean' else 3, scan_pool=pool, wheelbase=WHEELBASE, max_steer=MAX_STEER, max_throttle=MAX_THROTTLE,
                 brake_zone=BRAKE_ZONE, min_drive_throttle=MIN_DRIVE_THROTTLE, control_hz=CONTROL_HZ,
                 lidar_bins=LIDAR_BINS, max_range=MAX_RANGE, speed_norm=SPEED_NORM, yaw_rate_norm=YAW_RATE_NORM,
                 accel_norm=ACCEL_NORM, env_speeds=ENV_SPEEDS, env_wheel=ENV_WHEEL)

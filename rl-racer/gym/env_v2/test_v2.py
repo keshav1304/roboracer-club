@@ -27,8 +27,9 @@ def main():
     ok.append(close('settled speed per unit throttle', K.settle_speed(tw, 0.2) / 0.2, 24.6, 0.4))
     ok.append(close('ramp from rest, throttle 0.20', K.ramp(tw, 0.20), 4.7, 0.3))
     t, d = K.decel(tw, 8.0, 4.0, 0.0)
-    ok.append(close('throttle 0 (brakes), 8 -> 4 m/s mean decel', 4 / t, 5.7, 0.3))
-    ok.append(close('throttle 0, 8 -> 4 m/s distance', d, 4.2, 0.3))
+    # 2026-12-06: 111 controlled AutoDRIVE tests in 6 builds give 5.46 + 0.249 v m/s^2 -> 6.94 mean, 3.43 m (was 5.7, 4.2)
+    ok.append(close('throttle 0 (brakes), 8 -> 4 m/s mean decel', 4 / t, 6.94, 0.3))
+    ok.append(close('throttle 0, 8 -> 4 m/s distance', d, 3.43, 0.3))
     print('lateral (twin)')
     ok.append(close('yaw rate / kinematic at 4 deg', K.steady_turn(tw, 4.0, 0.16)[3], 1.0, 0.03))   # refit 2026-11-01
     held16, slide16, axle16 = K.grip_limit(tw, 16)

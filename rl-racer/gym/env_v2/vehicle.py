@@ -61,6 +61,7 @@ G = 9.81
 MODEL_TWIN, MODEL_EMPIRICAL = 0, 1
 DT_PHYS = 0.00025             # s
 COLLISION_EVERY = 40          # physics steps between wall checks (10 ms)
+E_SLOW_DRAG = 0.249            # empirical model: speed term when braking or lifting off (AutoDRIVE tests, 2026-12-06)
 SLIDE_SLIP = 4.0              # a tyre counts as sliding past 4 x its extremum slip (force already falling)
 
 # ---- parameter vector -----------------------------------------------------------------------------
@@ -85,7 +86,9 @@ NOMINAL = dict(
     k_us=1.007,                   # refit (was 0.955 from steady-state steering vs yaw, without the command delay)
     k_couple=0.0,                 # unknown. Braking in corners (the grip shield) never spun the car, so nominal 0
     xpeak=0.72,                   # forward curve extremum 0.9 x stiffness 0.8, prefab
-    a_drive=5.4, a_eb=2.9, a_brake=4.1,   # m/s^2 at mu 1, fitted so totals with drag match the logs
+    # 2026-12-06 braking refit to 111 controlled AutoDRIVE tests in 6 builds (both cars): throttle 0 and throttle
+    # below the current speed slow the car the same, 5.46 + 0.25 x speed m/s^2 (was 4.1 / 2.9 + drag)
+    a_drive=5.4, a_eb=5.30, a_brake=5.37,   # m/s^2 at mu 1, plus drag 0.273 x speed
     k_servo=8.0,                  # 1/s, logs (how sharply speed settles onto v*)
     v_per_thr=25.25,              # 428 / 4 * 0.059 / 0.25, Sim Racing scene + prefab
     drag=0.273, ang_drag=0.1,     # Rigidbody m_Drag, m_AngularDrag
@@ -97,7 +100,8 @@ NOMINAL = dict(
     delay_s=0.030, delay_t=0.040,  # s, logs
     max_steer=MAX_STEER,
     e_a_hi=10.4, e_a_lo=7.0, e_d1=math.radians(14.0), e_d2=math.radians(18.0), e_slide_trig=0.08,
-    e_a_slide=4.5, e_turn_drag=3.0, e_a_up=4.7, e_coast=4.5, e_coast_zero=5.7, e_k_speed=8.0,
+    e_a_slide=4.5, e_turn_drag=3.0, e_a_up=4.7, e_coast=5.26, e_coast_zero=5.26,   # refit 2026-12-06 (+ E_SLOW_DRAG x v), was 4.5 / 5.7
+    e_k_speed=8.0,
     e_v_per_thr=24.6,
     rear_grip=1.289,              # rear sideways grip relative to the scene's curve (see Balance), refit (was 1.25)
     front_peak=0.921,             # front axle peak relative to the curve (see Balance), refit (was 0.95)
@@ -111,7 +115,7 @@ DR_RANGES = dict(
     d1=(math.radians(13.4), math.radians(14.4)), k_us=(0.99, 1.025), k_couple=(0.0, 0.2), rear_grip=(1.22, 1.36),
     front_peak=(0.90, 0.945), iz=(0.09, 0.14), h=(0.055, 0.075),
     # drivetrain
-    a_drive=(5.1, 5.7), a_eb=(2.7, 3.1), a_brake=(3.9, 4.3), k_servo=(7.0, 9.0), v_per_thr=(24.9, 25.6),
+    a_drive=(5.1, 5.7), a_eb=(5.10, 5.50), a_brake=(5.17, 5.57), k_servo=(7.0, 9.0), v_per_thr=(24.9, 25.6),
     drag=(0.26, 0.285), m=(3.40, 3.55),
     # lag: wide on purpose, this is what broke policies in AutoDRIVE
     steer_rate=(math.radians(170.0), math.radians(195.0)), delay_s=(0.020, 0.050), delay_t=(0.020, 0.060),
@@ -356,10 +360,10 @@ def simulate(st, p, ev_st, ev_sv, ev_tt, ev_tv, act, t_end, edt, ox, oy, res, ch
                     steer_eff = math.copysign(math.atan(p[10] * math.tan(aw)), wheel)
             else:
                 st[S_SLIDE] = 0.0
-            if thr > 0.0:
-                acc = max(-p[37], min(p[36], p[39] * (p[40] * thr - v)))
+            if thr > 0.0:                                 # slowing side gets E_SLOW_DRAG x v (2026-12-06 refit)
+                acc = max(-(p[37] + E_SLOW_DRAG * v), min(p[36], p[39] * (p[40] * thr - v)))
             else:
-                acc = -p[38] if v > 0.05 else -v / 0.01
+                acc = -(p[38] + E_SLOW_DRAG * v) if v > 0.05 else -v / 0.01
             if v > 0.5:
                 acc -= p[35] * abs(wheel)
             v = max(0.0, v + dt * acc)
