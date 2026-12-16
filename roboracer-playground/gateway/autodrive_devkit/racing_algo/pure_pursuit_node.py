@@ -51,6 +51,10 @@ class PurePursuit(Node):
 
         self.declare_parameter('waypoint_file', DEFAULT_WAYPOINT_FILE)
         self.declare_parameter('lookahead', 1.0)
+        self.declare_parameter('adaptive_lookahead', 0.0)
+        self.declare_parameter('min_lookahead', 0.5)
+        self.declare_parameter('max_lookahead', 2.5)
+        self.declare_parameter('lookahead_ratio', 8.0)
         self.declare_parameter('wheelbase', 0.33)
         self.declare_parameter('max_steering_rad', 0.58)
         self.declare_parameter('throttle_gain', 0.043)
@@ -102,6 +106,12 @@ class PurePursuit(Node):
 
     def _load_params(self):
         self.lookahead = float(self.get_parameter('lookahead').value)
+        self.adaptive_lookahead = float(
+            self.get_parameter('adaptive_lookahead').value)
+        self.min_lookahead = float(self.get_parameter('min_lookahead').value)
+        self.max_lookahead = float(self.get_parameter('max_lookahead').value)
+        self.lookahead_ratio = float(
+            self.get_parameter('lookahead_ratio').value)
         self.wheelbase = float(self.get_parameter('wheelbase').value)
         self.max_steering_rad = float(
             self.get_parameter('max_steering_rad').value)
@@ -124,9 +134,14 @@ class PurePursuit(Node):
 
     def _on_set_parameters(self, params):
         for p in params:
-            if p.name == 'lookahead' and not (0.1 <= float(p.value) <= 5.0):
+            if p.name in ('lookahead', 'min_lookahead', 'max_lookahead') and not (
+                    0.1 <= float(p.value) <= 5.0):
                 return SetParametersResult(
-                    successful=False, reason='lookahead must be in [0.1, 5]')
+                    successful=False,
+                    reason=f'{p.name} must be in [0.1, 5]')
+            if p.name == 'lookahead_ratio' and float(p.value) <= 0.0:
+                return SetParametersResult(
+                    successful=False, reason='lookahead_ratio must be > 0')
             if p.name == 'max_steering_rad' and float(p.value) <= 0.0:
                 return SetParametersResult(
                     successful=False, reason='max_steering_rad must be > 0')
@@ -142,6 +157,18 @@ class PurePursuit(Node):
                         successful=False,
                         reason=f'{p.name} must be -1 or +1')
 
+        lo = self.min_lookahead
+        hi = self.max_lookahead
+        for p in params:
+            if p.name == 'min_lookahead':
+                lo = float(p.value)
+            elif p.name == 'max_lookahead':
+                hi = float(p.value)
+        if lo > hi:
+            return SetParametersResult(
+                successful=False,
+                reason='min_lookahead must be <= max_lookahead')
+
         for p in params:
             if p.name == 'waypoint_file':
                 wps = self._load_waypoints(str(p.value))
@@ -156,6 +183,16 @@ class PurePursuit(Node):
                 if p.name in ('ki_speed', 'integral_limit'):
                     self.speed_integral = 0.0
         return SetParametersResult(successful=True)
+
+    def _effective_lookahead(self) -> float:
+        """Fixed slider, or L = clamp(max × speed / ratio, min, max)."""
+        if self.adaptive_lookahead < 0.5:
+            return float(self.lookahead)
+        lo = min(self.min_lookahead, self.max_lookahead)
+        hi = max(self.min_lookahead, self.max_lookahead)
+        ratio = max(float(self.lookahead_ratio), 1e-6)
+        L = hi * float(self.speed) / ratio
+        return min(max(lo, L), hi)
 
     def _load_waypoints(self, path: str) -> np.ndarray:
         rows = []
@@ -349,7 +386,8 @@ class PurePursuit(Node):
         dt = self._control_dt()
 
         s_curr, path_x, path_y = self.get_frenet_s(curr_x, curr_y)
-        s_target = s_curr + (self.path_direction * self.lookahead)
+        L = self._effective_lookahead()
+        s_target = s_curr + (self.path_direction * L)
         tx, ty, tv = self.get_point_at_s(s_target)
         self.publish_markers(tx, ty, path_x, path_y)
 
@@ -357,7 +395,6 @@ class PurePursuit(Node):
         dy = ty - curr_y
         y_local = -dx * math.sin(curr_yaw) + dy * math.cos(curr_yaw)
 
-        L = self.lookahead
         gamma = 2.0 * y_local / (L ** 2)
         steering_angle = math.atan(gamma * self.wheelbase)
         steering_angle = max(-self.max_steering_rad,
@@ -383,7 +420,7 @@ class PurePursuit(Node):
             float(target_v),
             float(self.speed),
             float(target_v - self.speed),
-            float(self.lookahead),
+            float(L),
             float(throttle),
         ]
         self.debug_pub.publish(debug)

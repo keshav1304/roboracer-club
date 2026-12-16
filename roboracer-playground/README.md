@@ -6,7 +6,8 @@ telemetry visualizations — while the Unity simulator runs on your
 computer.
 
 It also includes **Map-based** algorithms: a guided three-step workflow that
-maps the track with SLAM (driven by a slow wall follow or manually),
+maps the track with SLAM (driven by a slow wall follow, follow the gap,
+or manually),
 generates and hand-edits an optimal raceline, and tracks it with pure
 pursuit or MPC — all from the browser. See [§4 Map-based](#4-map-based).
 
@@ -251,7 +252,9 @@ saved maps; `GET /maps/{name}/image.png` remains for list thumbnails.
 - **follow_gap** (`/follow_gap_node`): `throttle`, `vehicle_half_width`,
   `free_space_threshold`, `best_point_threshold`, `disparity_threshold`,
   `smoothing_window`, `fov_deg`, `heading_weight`, `max_steering_rad`
-- **pure_pursuit** (`/pure_pursuit_node`): `lookahead`, `velocity_scale`,
+- **pure_pursuit** (`/pure_pursuit_node`): `lookahead`,
+  `adaptive_lookahead` (0 = fixed, 1 = adaptive), `min_lookahead`,
+  `max_lookahead`, `lookahead_ratio`, `velocity_scale`,
   `throttle_gain`, `corner_throttle_gain`, `corner_steering_threshold`,
   `kp_speed`, `ki_speed`, `integral_limit`, `max_steering_rad`,
   `steering_direction`, `path_direction`
@@ -282,11 +285,15 @@ Shift-drag = pan while editing).
    you chose:
    - **Auto — slow wall follow**: sim in *Autonomous* mode; the backend
      drives a conservative wall-follow lap (throttle slider applies live).
+   - **Auto — Follow the Gap**: same as above, but steers toward the widest
+     opening instead of holding a distance to one wall. In our simulator
+     test it touched walls a few times per lap and wall follow didn't, so
+     try wall follow first.
    - **Manual**: drive yourself, slowly and smoothly.
 2. Click **Start Mapping**. slam_toolbox starts on the backend and the
    live occupancy grid grows on the canvas (car pose + trail overlaid).
-   In wall-follow mode, the same tunable parameters as Playground Wall
-   Follow are available before and during mapping (live via SetParameters).
+   In both auto modes, that algorithm's usual tunable parameters are
+   available before and during mapping (live via SetParameters).
 3. Drive several slow laps so loop closures can refine the map, then
    click **Save Map…** and give it a name (e.g. `track-20260719`). Maps
    are stored under `/data/maps/<name>/` (yaml + pgm + meta, including
@@ -305,7 +312,8 @@ Shift-drag = pan while editing).
 3. When it finishes, the line appears color-coded by target velocity
    (blue = slow, red = fast) with ~40 draggable anchor handles:
    - drag an anchor to reshape the line (the backend refits the spline,
-     Frenet frame, and velocity profile in real time);
+     Frenet frame, and velocity profile in real time). Anchors always stay
+     at least the **wall margin** away from walls;
    - click the line between anchors to insert one;
    - right-click an anchor (or select + Delete) to remove it;
    - segments closer to a wall than the margin get a red halo.
@@ -324,6 +332,9 @@ Shift-drag = pan while editing).
    selected controller against that raceline's CSV.
 2. Tune controller parameters live (lookahead / velocity scale for Pure
    Pursuit; cost weights and throttle gains for MPC).
+   Pure Pursuit's **Lookahead mode** is *Fixed* (one distance) or *Adaptive*,
+   which looks further ahead as the car speeds up:
+   `L = clamp(max_lookahead × speed / lookahead_ratio, min_lookahead, max_lookahead)`.
 3. The canvas shows the raceline, car, trail, and controller overlay
    (lookahead target or MPC horizon); the side charts show v(s) with the
    car's live position and speed, plus pose error; the left panel keeps

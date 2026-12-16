@@ -86,6 +86,8 @@ export interface LagStats {
   sim_hz: number | null;
 }
 
+export type SlamDrive = "manual" | "wall_follow" | "follow_gap";
+
 export interface GatewayStatus {
   wsConnected: boolean;
   simConnected: boolean;
@@ -146,6 +148,7 @@ export interface RacelineData {
   length_m: number;
   lap_time_est: number;
   margin: number;
+  anchors?: [number, number][];
 }
 
 export interface OptEvent {
@@ -500,11 +503,19 @@ export function useGateway(url: string, token: string) {
           setAlgoAck(stamp(msg));
           break;
         case "opt_ack":
-          if (!msg.ok) setOptEvent({
-            seq: -1,
-            event: "error",
-            reason: String(msg.reason ?? "Optimization failed to start"),
-          });
+          if (msg.ok) break;
+          if (msg.op === "cancel") {
+            setOptEvent({
+              seq: -1,
+              event: "cancelled",
+            });
+          } else {
+            setOptEvent({
+              seq: -1,
+              event: "error",
+              reason: String(msg.reason ?? "Optimization failed to start"),
+            });
+          }
           break;
         case "map_updated":
           setMapUpdated({
@@ -577,7 +588,7 @@ export function useGateway(url: string, token: string) {
 
   // --- Mapping commands ---
   const slamStart = useCallback(
-    (drive: "manual" | "wall_follow", params?: Record<string, number>) =>
+    (drive: SlamDrive, params?: Record<string, number>) =>
       send({ type: "slam_start", drive, auto_stop: false, params }),
     [send]
   );

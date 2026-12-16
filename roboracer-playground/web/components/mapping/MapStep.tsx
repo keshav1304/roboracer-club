@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Gateway } from "@/lib/useGateway";
+import type { Gateway, SlamDrive } from "@/lib/useGateway";
 import type { Mapping } from "@/lib/useMapping";
 import { suggestedMapName } from "@/lib/useMapping";
 import { algorithmSpec } from "@/lib/algorithms";
@@ -9,6 +9,12 @@ import { loadAlgoParams } from "@/lib/algoParams";
 import ParamsPanel from "@/components/ParamsPanel";
 import NameModal from "./NameModal";
 import SliderRow from "./SliderRow";
+
+function isAutonomousDrive(
+  drive: string | null | undefined
+): drive is Exclude<SlamDrive, "manual"> {
+  return drive === "wall_follow" || drive === "follow_gap";
+}
 
 interface Props {
   gw: Gateway;
@@ -18,8 +24,7 @@ interface Props {
 export default function MapStep({ gw, lab }: Props) {
   const { status } = gw;
   const slam = status.slam;
-  const wallSpec = useMemo(() => algorithmSpec("wall_follow"), []);
-  const [drive, setDrive] = useState<"wall_follow" | "manual">("wall_follow");
+  const [drive, setDrive] = useState<SlamDrive>("wall_follow");
   const [showSave, setShowSave] = useState(false);
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -44,11 +49,12 @@ export default function MapStep({ gw, lab }: Props) {
   const canStart = status.wsConnected && status.simConnected && !slam.active;
   const editing =
     !slam.active && lab.viewedMap != null && lab.tool !== "none";
-  const wallFollowMapping =
-    slam.active && slam.drive === "wall_follow";
-  const showWallParams = !slam.active
-    ? drive === "wall_follow"
-    : slam.drive === "wall_follow";
+  const activeDrive = slam.active && slam.drive ? slam.drive : drive;
+  const driveSpec = useMemo(
+    () => (isAutonomousDrive(activeDrive) ? algorithmSpec(activeDrive) : null),
+    [activeDrive]
+  );
+  const liveTuning = slam.active && isAutonomousDrive(slam.drive);
 
   return (
     <div className="step-body">
@@ -58,11 +64,10 @@ export default function MapStep({ gw, lab }: Props) {
           <select
             className="select"
             value={drive}
-            onChange={(e) =>
-              setDrive(e.target.value as "wall_follow" | "manual")
-            }
+            onChange={(e) => setDrive(e.target.value as SlamDrive)}
           >
             <option value="wall_follow">Wall follow</option>
+            <option value="follow_gap">Follow the Gap</option>
             <option value="manual">Manual</option>
           </select>
           <div className="btn-row">
@@ -73,8 +78,8 @@ export default function MapStep({ gw, lab }: Props) {
                 lab.setViewedMap(null);
                 gw.slamStart(
                   drive,
-                  drive === "wall_follow"
-                    ? loadAlgoParams(wallSpec)
+                  isAutonomousDrive(drive)
+                    ? loadAlgoParams(algorithmSpec(drive))
                     : undefined
                 );
               }}
@@ -93,8 +98,9 @@ export default function MapStep({ gw, lab }: Props) {
             </div>
           ) : (
             <div className="note-inline">
-              Set the simulator to Autonomous. Adjust wall follow below, then
-              map for a few laps before saving.
+              Set the simulator to Autonomous. Adjust{" "}
+              {algorithmSpec(drive).label} below, then map for a few laps
+              before saving.
             </div>
           )}
         </section>
@@ -104,7 +110,9 @@ export default function MapStep({ gw, lab }: Props) {
             <span className="dot on" />
             Mapping
             <span className="hint">
-              {slam.drive === "wall_follow" ? "wall follow" : "manual"}
+              {isAutonomousDrive(slam.drive)
+                ? algorithmSpec(slam.drive).label
+                : "manual"}
             </span>
           </div>
           <div className="btn-row">
@@ -124,14 +132,14 @@ export default function MapStep({ gw, lab }: Props) {
         </section>
       )}
 
-      {showWallParams && (
+      {driveSpec && (
         <section className="step-section">
           <ParamsPanel
-            algorithm={wallSpec}
+            algorithm={driveSpec}
             onSetParams={gw.setParams}
-            lastAck={wallFollowMapping ? gw.lastAck : null}
+            lastAck={liveTuning ? gw.lastAck : null}
             disabled={false}
-            live={wallFollowMapping}
+            live={liveTuning}
           />
         </section>
       )}

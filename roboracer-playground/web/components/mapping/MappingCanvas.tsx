@@ -138,14 +138,14 @@ export default function MappingCanvas({ gw, lab }: Props) {
           y: lab.raceline.y,
           v: lab.raceline.v,
           clearance: lab.raceline.clearance,
-          margin: lab.raceline.min_clearance_m,
+          margin: lab.fastParams.margin,
         }
       : null;
     if (lab.opt.running && lab.opt.preview) {
       preview = { x: lab.opt.preview.x, y: lab.opt.preview.y };
     }
     anchors = lab.anchors;
-    mode = lab.raceline ? "edit-line" : "view";
+    mode = lab.raceline && !lab.opt.running ? "edit-line" : "view";
     legend.push(
       { color: "hsl(220, 82%, 52%)", label: "Slow" },
       { color: "hsl(0, 82%, 52%)", label: "Fast" }
@@ -301,8 +301,10 @@ export default function MappingCanvas({ gw, lab }: Props) {
           gw.mapEdit(lab.viewedMap, [{ tool, points, radius }]);
         }
       }}
-      onAnchorsChange={(pts) => lab.setAnchors(pts)}
+      onAnchorsChange={(pts, commit) => lab.setAnchors(pts, { dragging: !commit })}
       onAnchorSelect={lab.setSelectedAnchor}
+      onAnchorDragEnd={lab.endAnchorDrag}
+      wallMargin={lab.fastParams.margin}
       emptyText={emptyText}
       title={title}
       subtitle={subtitle}
