@@ -1,6 +1,6 @@
 # Racing on the physical car: map → raceline → race
 
-Lives on the Jetson at `~/racing/` (mirrored here in `physical-car/racing/`).
+Lives on the Jetson at `~/racing/` (mirrored here in `neoracer/`).
 `~/bin/race` links to the `race` script, so `race` works from any terminal on the car.
 
 | Step | Command | Result |
@@ -219,4 +219,4 @@ throttle × 6 m/s. The log line shows `ttc=` every second and `BRAKE` while brak
 | `follow_the_gap.py` | Follow the gap (F1TENTH Lab 4 method), throttle scaled by steering. Run with `race ftg`. |
 | `random-obstacle-avoidance.md` | Notes on obstacle-avoidance options and why the sideways shift was chosen. |
 
-Sync from the Mac: `scp -r physical-car/racing/* nvidia@<car-ip>:~/racing/`
+Sync from the Mac: `scp -r neoracer/* nvidia@<car-ip>:~/racing/`
