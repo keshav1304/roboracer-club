@@ -251,7 +251,9 @@ saved maps; `GET /maps/{name}/image.png` remains for list thumbnails.
 - **follow_gap** (`/follow_gap_node`): `throttle`, `vehicle_half_width`,
   `free_space_threshold`, `best_point_threshold`, `disparity_threshold`,
   `smoothing_window`, `fov_deg`, `heading_weight`, `max_steering_rad`
-- **pure_pursuit** (`/pure_pursuit_node`): `lookahead`, `velocity_scale`,
+- **pure_pursuit** (`/pure_pursuit_node`): `lookahead`,
+  `adaptive_lookahead` (0 = fixed, 1 = adaptive), `min_lookahead`,
+  `max_lookahead`, `lookahead_ratio`, `velocity_scale`,
   `throttle_gain`, `corner_throttle_gain`, `corner_steering_threshold`,
   `kp_speed`, `ki_speed`, `integral_limit`, `max_steering_rad`,
   `steering_direction`, `path_direction`
@@ -330,6 +332,9 @@ Shift-drag = pan while editing).
    a lap-time board. Status includes `localize.localized` once
    particle-filter covariance has converged.
 
+   Pure Pursuit's **Lookahead mode** is *Fixed* (one distance) or *Adaptive*,
+   which looks further ahead as the car speeds up:
+   `L = clamp(max_lookahead × speed / lookahead_ratio, min_lookahead, max_lookahead)`.
 Notes:
 
 - Maps and racelines persist in `roboracer-playground/data/` (mounted as

@@ -68,43 +68,95 @@ export default function ParamsPanel({
     []
   );
 
+  const applyValue = (name: string, value: number) => {
+    setValues((prev) => ({ ...prev, [name]: value }));
+    patchAlgoParams(algoId, { [name]: value });
+    queueSend(name, value);
+  };
+
   return (
     <div>
       <div className="field-label">Parameters</div>
-      {algorithm.params.map((s) => (
-        <div className="slider-group" key={s.name}>
-          <div className="slider-label">
-            <span className="slider-name">
-              {s.label}
-              <span className="info-tip" tabIndex={0} aria-label={s.info}>
-                <span className="info-icon" aria-hidden>
-                  i
+      {algorithm.params.map((s) => {
+        const current = values[s.name] ?? s.default;
+        const depOff = s.disabledWhen
+          ? (values[s.disabledWhen.name] ?? 0) === s.disabledWhen.equals
+          : false;
+        const controlDisabled = disabled || depOff;
+
+        if (s.kind === "toggle") {
+          const [offLabel, onLabel] = s.toggleLabels ?? ["Off", "On"];
+          const on = current >= 0.5;
+          return (
+            <div className="slider-group" key={s.name}>
+              <div className="slider-label">
+                <span className="slider-name">
+                  {s.label}
+                  <span className="info-tip" tabIndex={0} aria-label={s.info}>
+                    <span className="info-icon" aria-hidden>
+                      i
+                    </span>
+                    <span className="info-bubble" role="tooltip">
+                      {s.info}
+                    </span>
+                  </span>
                 </span>
-                <span className="info-bubble" role="tooltip">
-                  {s.info}
+              </div>
+              <div className="choice-toggle">
+                <button
+                  type="button"
+                  className={`btn ${!on ? "on" : ""}`}
+                  disabled={controlDisabled}
+                  onClick={() => applyValue(s.name, 0)}
+                >
+                  {offLabel}
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${on ? "on" : ""}`}
+                  disabled={controlDisabled}
+                  onClick={() => applyValue(s.name, 1)}
+                >
+                  {onLabel}
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            className={`slider-group${controlDisabled && !disabled ? " is-locked" : ""}`}
+            key={s.name}
+          >
+            <div className="slider-label">
+              <span className="slider-name">
+                {s.label}
+                <span className="info-tip" tabIndex={0} aria-label={s.info}>
+                  <span className="info-icon" aria-hidden>
+                    i
+                  </span>
+                  <span className="info-bubble" role="tooltip">
+                    {s.info}
+                  </span>
                 </span>
               </span>
-            </span>
-            <span className="val">
-              {(values[s.name] ?? s.default).toFixed(s.step < 0.01 ? 3 : 2)}
-            </span>
+              <span className="val">
+                {current.toFixed(s.step < 0.01 ? 3 : 2)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={s.min}
+              max={s.max}
+              step={s.step}
+              value={current}
+              disabled={controlDisabled}
+              onChange={(e) => applyValue(s.name, parseFloat(e.target.value))}
+            />
           </div>
-          <input
-            type="range"
-            min={s.min}
-            max={s.max}
-            step={s.step}
-            value={values[s.name] ?? s.default}
-            disabled={disabled}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value);
-              setValues((prev) => ({ ...prev, [s.name]: v }));
-              patchAlgoParams(algoId, { [s.name]: v });
-              queueSend(s.name, v);
-            }}
-          />
-        </div>
-      ))}
+        );
+      })}
       {lastAck && !lastAck.ok && (
         <div className="ack fail">Rejected: {lastAck.reason}</div>
       )}

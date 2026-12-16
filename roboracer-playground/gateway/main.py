@@ -164,7 +164,9 @@ ALGORITHMS = {
         "cmd": ["ros2", "run", "autodrive_roboracer", "pure_pursuit_node"],
         "node": "/pure_pursuit_node",
         "params": {
-            "lookahead", "throttle_gain", "corner_throttle_gain",
+            "lookahead", "adaptive_lookahead", "min_lookahead",
+            "max_lookahead", "lookahead_ratio",
+            "throttle_gain", "corner_throttle_gain",
             "corner_steering_threshold", "kp_speed", "ki_speed",
             "integral_limit", "max_steering_rad",
             "velocity_scale", "steering_direction", "path_direction",

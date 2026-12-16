@@ -547,10 +547,46 @@ select.select:disabled {
   flex: 1;
 }
 
+.choice-toggle {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.choice-toggle .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.choice-toggle .btn.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.choice-toggle .btn.on:hover {
+  filter: brightness(1.06);
+  color: #fff;
+}
+
+.choice-toggle .btn:disabled.on {
+  opacity: 1;
+}
+
 /* ---- sliders ---- */
 
 .slider-group {
   margin-bottom: 14px;
+}
+
+.slider-group.is-locked {
+  opacity: 0.45;
 }
 
 .slider-label {

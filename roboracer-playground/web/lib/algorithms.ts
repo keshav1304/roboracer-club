@@ -7,6 +7,12 @@ export interface ParamSpec {
   max: number;
   step: number;
   default: number;
+  /** Defaults to a range slider. Toggle stores 0 (off) or 1 (on). */
+  kind?: "slider" | "toggle";
+  /** Button labels for kind=toggle: [off, on]. */
+  toggleLabels?: [string, string];
+  /** Grey out this control when another param equals `equals`. */
+  disabledWhen?: { name: string; equals: number };
 }
 
 /** Metric shown in the right-hand Vehicle Status panel. */
@@ -268,13 +274,55 @@ export const ALGORITHMS: AlgorithmSpec[] = [
     group: "map",
     params: [
       {
+        name: "adaptive_lookahead",
+        label: "Lookahead mode",
+        info: "Fixed uses the slider below. Adaptive scales lookahead with speed: L = clamp(max × v / ratio, min, max).",
+        min: 0,
+        max: 1,
+        step: 1,
+        default: 0,
+        kind: "toggle",
+        toggleLabels: ["Fixed", "Adaptive"],
+      },
+      {
         name: "lookahead",
         label: "Lookahead (m)",
-        info: "How far ahead on the raceline the target point sits. Larger = smoother but cuts corners; smaller = tighter tracking, may oscillate.",
+        info: "How far ahead on the raceline the target point sits. Larger = smoother but cuts corners; smaller = tighter tracking, may oscillate. Disabled in adaptive mode.",
         min: 0.3,
         max: 3.0,
         step: 0.05,
         default: 1.0,
+        disabledWhen: { name: "adaptive_lookahead", equals: 1 },
+      },
+      {
+        name: "min_lookahead",
+        label: "Min lookahead (m)",
+        info: "Adaptive floor. Used at low speed so the target cannot collapse onto the car.",
+        min: 0.2,
+        max: 2.0,
+        step: 0.05,
+        default: 0.5,
+        disabledWhen: { name: "adaptive_lookahead", equals: 0 },
+      },
+      {
+        name: "max_lookahead",
+        label: "Max lookahead (m)",
+        info: "Adaptive ceiling at high speed. Larger = smoother straights, more corner cutting.",
+        min: 0.5,
+        max: 4.0,
+        step: 0.05,
+        default: 2.5,
+        disabledWhen: { name: "adaptive_lookahead", equals: 0 },
+      },
+      {
+        name: "lookahead_ratio",
+        label: "Lookahead ratio",
+        info: "Adaptive scale: L ≈ max × speed / ratio, then clamped to min/max. Higher ratio = shorter lookahead at a given speed.",
+        min: 2,
+        max: 20,
+        step: 0.5,
+        default: 8,
+        disabledWhen: { name: "adaptive_lookahead", equals: 0 },
       },
       {
         name: "velocity_scale",
