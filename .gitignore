@@ -7,3 +7,6 @@ __pycache__/
 
 # Applicant data. This repo is public, so never commit it.
 technical-challenge/
+
+# Old RL trial. Its code is on the cv_test branch; local checkpoints stay on your machine
+roboracer-sim-competitions/rl-test/
