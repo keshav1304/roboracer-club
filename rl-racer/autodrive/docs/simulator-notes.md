@@ -22,7 +22,7 @@ Measured on the Windows compete builds, with an RTX 4060 laptop GPU and 16 GB of
   controls the whole range, -1 to +1 (it was capped at 0 to 0.32, about 8 m/s, before).
 - **Braking:** there is no separate brake. Lifting off the throttle slows the car at 6–7 m/s²;
   negative throttle slows it harder and then drives it backwards (measured 2026-12-04 on
-  the Bridge build: -1 took the car from 3.0 to 0.7 m/s in 0.4 s, then to -4.3 m/s in 1 s).
+  the IROS 2026 build: -1 took the car from 3.0 to 0.7 m/s in 0.4 s, then to -4.3 m/s in 1 s).
 - **No reverse (since 2026-12-05):** the environment replaces negative throttle with 0 once the car is
   below 0.3 m/s, so negative throttle only brakes. Measured: full braking from 2.9 m/s stopped the car
   (lowest speed -0.01 m/s), and from a standstill the car did not move. `allow_reverse=True` turns this
@@ -31,7 +31,7 @@ Measured on the Windows compete builds, with an RTX 4060 laptop GPU and 16 GB of
 **Sensors and tracks:**
 
 - **LIDAR:** 1,081 beams over 270°, ordered right to left. They are reduced to 108 bins.
-- **Tracks:** each build contains only one track. The `icra` centre line matches the ICRA build.
+- **Tracks:** each build contains only one track. The `icra` centre line matches the ICRA 2026 build.
 - **Hairpins on `icra`:**
 
   | Distance along the centre line | Radius |
@@ -88,4 +88,4 @@ The reward and the following parts differ:
   [reward.md](reward.md)).
 - **Collisions:** they come from the simulator's own counter. On a collision the simulator puts
   the car back on the track by itself, 0.5-3 m before the crash, pointing along the track and almost
-  stopped, and adds one to the counter (measured 2026-12-05 on the Bridge build). Lap count is kept.
+  stopped, and adds one to the counter (measured 2026-12-05 on the IROS 2026 build). Lap count is kept.

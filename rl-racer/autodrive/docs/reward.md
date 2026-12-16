@@ -37,7 +37,7 @@ lap 10% faster earns about `+2.22` and becomes the new best.
 
 **First crossing on track `none`:** the first time the car crosses the line in an episode pays
 neither the lap nor the lap time bonus with `lap_time`, because it starts at the spawn, not at the
-line. On the Bridge build the spawn is a few metres behind the line, so without this a car earned
+line. On the IROS 2026 build the spawn is a few metres behind the line, so without this a car earned
 the full lap bonus just for rolling forward. TensorBoard's lap times leave that crossing out too. `basic` still pays the lap bonus for it, as before.
 
 **New distance:** each simulator remembers the furthest progress any of its episodes has reached.

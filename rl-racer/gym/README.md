@@ -15,7 +15,7 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | Word | Meaning |
 |---|---|
 | pure pursuit | a classic path follower. It steers toward a point a little ahead on a given line |
-| club line | the team's race line for the ICRA track, `env/tracks/icra/icra_line.csv`. The env plans a speed along it from the grip limit |
+| club line | the team's race line for the ICRA 2026 track, `env/tracks/icra/icra_line.csv`. The env plans a speed along it from the grip limit |
 | x1.15 | every speed in that plan multiplied by 1.15. Pure pursuit was clean at x1.15 and crashed at x1.20 |
 | residual policy | pure pursuit drives, and the policy only adds a small correction on top |
 | P, P2 to P5 | our residual policies, in the order we built them. P4 and P5 are the two that worked in AutoDRIVE. Both leave steering to pure pursuit and correct only the throttle. P5 was trained on the newer slide model with the grip shield inside the gym |

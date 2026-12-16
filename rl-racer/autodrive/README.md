@@ -21,7 +21,7 @@ Stop with `docker stop -t 60 autodrive-ppo-job` (saves `final.zip`), then close 
 
 ## Newest model
 
-`ppo_20261215_183014`, from stage 2. Tested on 2026-12-16 on the IROS 2026 Bridge build, one of the tracks in its
+`ppo_20261215_183014`, from stage 2. Tested on 2026-12-16 on the IROS 2026 track, one of the tracks in its
 training script, with an attempt ending at a crash or after 10 laps:
 
 | Attempt | Clean laps | Average flying lap | Ended by |
@@ -52,10 +52,10 @@ These are earlier models and are not in this folder. Models 2 and 3 are on the `
 
 ### 1. Original model
 **Model:** `ppo_20261105_135745`
-**Trained on:** ICRA track, 1,798,841 steps
-**Tested on:** ICRA and Bridge
+**Trained on:** ICRA 2026 track, 1,798,841 steps
+**Tested on:** its training track, and one it never saw (IROS 2026)
 
-**Result:** 0 laps on ICRA, with crashes at the 33 m and 39 m hairpins. On Bridge, a track it never saw in training, it completes smooth laps at a fast pace.
+**Result:** 0 laps on its training track, with crashes at the 33 m and 39 m hairpins. On the unseen track it completes smooth laps at a fast pace.
 
 **Reward**:
 | Term | Value |
@@ -69,11 +69,11 @@ These are earlier models and are not in this folder. Models 2 and 3 are on the `
 
 ---
 
-### 2. Fine-tuned Original model based on Bridge track
-**Model:** `ppo_20261107_182816` continued from model 1 and fine-tuned on Bridge
-**Steps:** 2,335,417 in total, about 537k of them on Bridge
+### 2. Fine-tuned original model
+**Model:** `ppo_20261107_182816` continued from model 1 and fine-tuned on the IROS 2026 track
+**Steps:** 2,335,417 in total, about 537k of them fine-tuning
 
-**Result:** 7–8 laps per episode on Bridge, best lap 10.8 s, average lap 11.3 s.
+**Result:** 7–8 laps per episode on the track it was fine-tuned on, best lap 10.8 s, average lap 11.3 s.
 
 **Reward**:
 | Term | Value |
@@ -87,7 +87,7 @@ These are earlier models and are not in this folder. Models 2 and 3 are on the `
 
 ### 3. Race-line model
 **Model:** `ppo_20261108_054349`
-**Trained on:** ICRA track, from scratch, following the minimum-curvature race line (`track3_minimum_curvature_world.csv`)
+**Trained on:** ICRA 2026 track, from scratch, following the minimum-curvature race line (`track3_minimum_curvature_world.csv`)
 **Steps:** 1,039,495
 
 **Result:** 0 laps. The car crashes at the same 33m hairpins like model 1. 

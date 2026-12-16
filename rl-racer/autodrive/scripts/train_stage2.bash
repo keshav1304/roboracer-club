@@ -2,7 +2,7 @@
 # Stage 2: continue the centre-line model ($1) with the regular lap_time reward and NO centre line
 # (track none on every simulator: progress is forward distance, laps counted at the spawn).
 # 6 headless simulators, one per track, ports in order:
-#   CDC-TF 2025, Bridge (IROS 2026), ICRA 2026, ICRA 2025, Practice 2026, CDC 2024 (new).
+#   CDC-TF 2025, IROS 2026, ICRA 2026, ICRA 2025, Practice 2026, CDC 2024 (new).
 # Exploration bonus 0.1, entropy 0.005 falling to 0 over 10M steps, crashes do not end the episode,
 # stall 10 s / 1 m, throttle kept at stage 1's 0.03..0.10 (about 0.75-2.5 m/s) so the learned
 # action-to-speed mapping still holds; raise it later.

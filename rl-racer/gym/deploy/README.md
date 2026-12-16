@@ -77,7 +77,7 @@ then the grip shield may set throttle_command to 0
 4. Use the last steering command in the observation, not the `/steering` topic. That feedback lags the car by about 300 ms.
 5. If the node prints its first line and then nothing, the bridge has stopped forwarding data even though AutoDRIVE still says connected (this happened after a long session). `tools/status.py` will fail with `KeyError: 'odom'`. Quitting AutoDRIVE, restarting the bridge, reopening AutoDRIVE and clicking Connect fixed it. For long runs we wrap the node in `timeout -s INT 600` so a hang still saves the log.
 6. Right after AutoDRIVE starts, the first second can have late commands. If lap 1 touches the wall at the start line, reset and run again before blaming the policy.
-7. Several AutoDRIVE builds (practice, ICRA compete, IROS) spawn at the same (0.8, 3.16). Check that the ICRA 2026 compete build is the one open.
+7. Several AutoDRIVE builds (practice, ICRA 2026 compete, IROS) spawn at the same (0.8, 3.16). Check that the ICRA 2026 compete build is the one open.
 8. The simulator's own lap 1 time counts from the reset, before the first command. Compare flying laps (lap 2 on).
 
 ## Log columns

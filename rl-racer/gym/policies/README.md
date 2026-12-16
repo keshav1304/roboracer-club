@@ -53,13 +53,13 @@ End to end PPO on env_v2 ([../env_v2/README.md](../env_v2/README.md)). LiDAR, sp
 | | |
 |---|---|
 | Training | `train_v2/train.py --preset e2e_v2 --seed 0 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'`, 15 workers on a RunPod CPU pod, checkpoint at 8M steps |
-| ICRA in training | half of all episodes run on ICRA as raced, the other half on 200 generated tracks plus practice, mirrored and reversed |
-| Gates (`train_v2/evaluate.py`) | ICRA clean on both models, 11.11 s twin and 11.23 s empirical. Randomised physics 6/20 crashed with timing off and 4/20 with timing on (P5 6/20 and 13/20). Delay tolerance 70 ms. Unseen tracks 9/10 clean |
+| ICRA 2026 in training | half of all episodes run on ICRA 2026 as raced, the other half on 200 generated tracks plus practice, mirrored and reversed |
+| Gates (`train_v2/evaluate.py`) | ICRA 2026 clean on both models, 11.11 s twin and 11.23 s empirical. Randomised physics 6/20 crashed with timing off and 4/20 with timing on (P5 6/20 and 13/20). Delay tolerance 70 ms. Unseen tracks 9/10 clean |
 | In AutoDRIVE (Rubi's Mac) | 19 laps tried in seven runs, 11 clean, one full clean 3 lap run, fastest 10.797 s (P5 best 11.455). Most failures were spins in the corner before the start straight. After one spin it drove the track backwards for two laps (it only sees LiDAR and trained on reversed tracks too). The cause is in [../env_v2/README.md](../env_v2/README.md#refit-2026-11-01) |
 
 The Mac was heavily loaded during the first runs (load average 130 to 218, 11 to 13 control steps per run more than 100 ms late), but the spins also happened at low load. Use `rl_policy_v2_refit_s0_12M.npz` below instead.
 
-Checkpoints next to this one were much worse (6M crashed on ICRA, 10M and later failed the randomised gates). Training longer made it faster on ICRA and less robust, which is why 8M was picked.
+Checkpoints next to this one were much worse (6M crashed on ICRA 2026, 10M and later failed the randomised gates). Training longer made it faster on ICRA 2026 and less robust, which is why 8M was picked.
 
 To run it in AutoDRIVE, copy it into `../deploy/` and use the v2 node, with AutoDRIVE in the background. Grip shield is off by default because the policy was trained without it.
 
@@ -78,12 +78,12 @@ The end to end policy to use. It continues `rl_policy_v2_refit_s0_12M` with two 
 | | |
 |---|---|
 | Training | refit 12M, then `--cfg '{"focus_track": "icra", "focus_share": 0.5, "power_lat": 8.0}'` to 19M (seed 1), then `--cfg '{"focus_track": "icra", "focus_share": 0.5, "power_lat": 8.0, "wall_margin": 0.08}'` to 27M (seed 1). Each stage 8M steps on a Mac (`--device mps`, 8 workers), about 1 h for two seeds |
-| Gates | ICRA clean on both models, 11.19 s. Randomised physics 4/20 crashed with timing off and 1/20 with timing on. Delay tolerance 90 ms (one run per delay; rerun 2026-12-16 with 10 seeds each: 10/10 clean up to 80 ms, 7/10 at 90 ms). Unseen tracks 10/10. `margin_gate.py` 0/2 nominal, 1/10 randomised |
+| Gates | ICRA 2026 clean on both models, 11.19 s. Randomised physics 4/20 crashed with timing off and 1/20 with timing on. Delay tolerance 90 ms (one run per delay; rerun 2026-12-16 with 10 seeds each: 10/10 clean up to 80 ms, 7/10 at 90 ms). Unseen tracks 10/10. `margin_gate.py` 0/2 nominal, 1/10 randomised |
 | In AutoDRIVE (Rubi's Mac, 2026-11-02) | 31 of 31 laps clean in six runs, 0 wall contacts, 0 to 3 late steps per run. Closest the car's outline came to a wall 0.07 m, 99 % of the time more than 0.14 m (P5 and pure pursuit 0.15 m) |
 
 The 10-lap test ran all three drivers in the same session without screen recording.
 
-| AutoDRIVE, ICRA, 10 laps | Clean | Flying laps | Mean | Best |
+| AutoDRIVE, ICRA 2026, 10 laps | Clean | Flying laps | Mean | Best |
 |---|---|---|---|---|
 | pure pursuit x1.15 | 10 / 10 | 12.64 to 12.70 s | 12.66 s | 12.64 s |
 | P5 | 10 / 10 | 11.45 to 11.58 s | 11.50 s | 11.45 s |
@@ -109,7 +109,7 @@ The same end to end setup, continued from `rl_policy_v2_s0_8M` on the refit env_
 | | |
 |---|---|
 | Training | `train_v2/train.py --resume <the 8M checkpoint> --device mps --seed 0 --workers 8 --steps 12000000 --preset e2e_v2 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'` on a Mac (networks on the GPU), checkpoint at 12M steps (4M after the resume), two seeds in 77 minutes |
-| Gates | ICRA clean on both models, 11.12 s. Randomised physics 0/20 crashed with timing off and 3/20 with timing on. Delay tolerance 90 ms. Unseen tracks 10/10. One of 2 checkpoints out of 24 that pass every gate |
+| Gates | ICRA 2026 clean on both models, 11.12 s. Randomised physics 0/20 crashed with timing off and 3/20 with timing on. Delay tolerance 90 ms. Unseen tracks 10/10. One of 2 checkpoints out of 24 that pass every gate |
 | In AutoDRIVE (Rubi's Mac) | 18 laps tried in five runs, 11 clean, fastest clean lap 10.955 s. The first 3 lap run was all clean (11.918, 11.203 s); the next three 3 lap runs each touched the wall once or twice. 0 to 9 late steps per run (during the 9 a viewer app was open on the same Mac) |
 
 | | old 8M | refit 12M |
@@ -122,9 +122,9 @@ The old spin corner is clean now, but the clean share hardly moved. The touches 
 
 ![Training from scratch to 20M: 0 to 8M on the old env, then both refit seeds from the 8M checkpoint](../media/e2e_training_curve.png)
 
-![Gym race on ICRA, 5 laps: pure pursuit x1.15, P5 and this policy](../media/gym_race_pp_p5_e2e.png)
+![Gym race on ICRA 2026, 5 laps: pure pursuit x1.15, P5 and this policy](../media/gym_race_pp_p5_e2e.png)
 
-The training curve is one history. From scratch to 8M it ran on RunPod on the env before the refit (reward climbs from 0 to about 2,500, with one collapse near 6M), the dashed line marks the switch to the refit env, and both seeds then hold at 2,000 to 3,000 while the ICRA lap falls from 11.25 to about 10.9 s.
+The training curve is one history. From scratch to 8M it ran on RunPod on the env before the refit (reward climbs from 0 to about 2,500, with one collapse near 6M), the dashed line marks the switch to the refit env, and both seeds then hold at 2,000 to 3,000 while the ICRA 2026 lap falls from 11.25 to about 10.9 s.
 
 The gym race puts the three drivers on the same map, physics and start, 5 laps each, with lag on. Flying laps (twin model) were pure pursuit x1.15 12.59 s, P5 11.42 s and this policy 11.08 s, all clean (empirical model 12.50, 11.28 and 11.10 s). Pure pursuit and P5 share the club line, since P5 only changes the throttle. This policy picks its own line, tighter on the long left and through the top left corner, and gains its time between 20 and 25 m and out of both hairpins.
 

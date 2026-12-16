@@ -1,6 +1,6 @@
 # Strategies we tried, and how the reward got to v3
 
-This page records every training approach we ran on the ICRA track, the reward each one used and what happened, so nobody has to rerun them to find out. Terms are explained in [README.md](README.md#words-we-use). The numbers here are from the gym unless a line says AutoDRIVE. The AutoDRIVE results are in [RESULTS.md](RESULTS.md).
+This page records every training approach we ran on the ICRA 2026 track, the reward each one used and what happened, so nobody has to rerun them to find out. Terms are explained in [README.md](README.md#words-we-use). The numbers here are from the gym unless a line says AutoDRIVE. The AutoDRIVE results are in [RESULTS.md](RESULTS.md).
 
 ## The reward the deployed policy uses
 

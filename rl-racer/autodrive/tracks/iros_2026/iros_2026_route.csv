@@ -1,4 +1,4 @@
-# x_m,y_m  waypoints for record_centerline.py --route, read off bridge_2026_map.png: down the left
+# x_m,y_m  waypoints for record_centerline.py --route, read off iros_2026_map.png: down the left
 # straight, U-turn round the island tip at (1.4,-14.8), then north through the two V corners (apexes
 # at x 4.3 inner / 5.9 outer, y -11.6 and 0.15) and the straight between them, over the top to the spawn.
 0.80,0.0

@@ -15,7 +15,7 @@ SIM_EXE="/c/Users/YOU/Downloads/autodrive_simulator_compete_windows/autodrive_si
 #     "/c/Users/YOU/Downloads/autodrive_simulator_compete_windows/autodrive_simulator/AutoDRIVE Simulator.exe"
 #     "/c/Users/YOU/Downloads/autodrive_tracks/compete_2025_icra/autodrive_simulator/AutoDRIVE Simulator.exe"
 # )
-# SIM_BUILD_NAMES=("Bridge" "ICRA 2025")    # optional names for menu option k, same order
+# SIM_BUILD_NAMES=("IROS 2026" "ICRA 2025")    # optional names for menu option k, same order
 
 # Optional defaults, also changeable from the menu (options t and r).
 # TRACK=icra

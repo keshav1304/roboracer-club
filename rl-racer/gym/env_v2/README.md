@@ -82,13 +82,13 @@ The refit policy was clean on only about 57 % of AutoDRIVE laps (16 of 28). Two 
 1. **`power_lat`, no full throttle while turning hard.** Lateral acceleration (speed x yaw rate over the control step) above `power_lat` with throttle at or above `power_thr` (0.25) for 2 steps is a crash. In AutoDRIVE pure pursuit, P4 and P5 never hold more than 7.3 to 9.2 m/s² for 0.1 s, the refit policy reached 13 to 18 exactly where it touched. The gym never gets that high, so 8.0 is used as a proxy. At 8.0 pure pursuit and P5 trigger it 0 times per lap in the gym, the refit policy 8.4 times. Trained alone (`1102_power`, 19M) it removed the start straight touches, but the policy then ran 0 to 5 cm from the wall in the bottom left hairpin and was clean on 6 of 12 AutoDRIVE laps.
 2. **`wall_margin`, room around the car.** The collision box is already the car's 0.58 x 0.31 m outline, and every AutoDRIVE contact happened when that box reached the wall on our map, so the size is right. What was missing is room. With `wall_margin` a wall within that distance of the box is a crash. In AutoDRIVE pure pursuit and P5 never come closer than 0.10 m. At 0.08 m the gym ranks drivers the way AutoDRIVE does (pure pursuit and P5 clean on both models, the refit policy crashes on twin, the power policy on both); at 0.10 m P5 crashes on twin.
 
-| AutoDRIVE, ICRA | Clean laps | Wall contacts | Clean flying laps |
+| AutoDRIVE, ICRA 2026 | Clean laps | Wall contacts | Clean flying laps |
 |---|---|---|---|
 | refit 12M | 16 / 28 (57 %) | 15 | mean 11.54 s |
 | + power rule (19M) | 6 / 12 (50 %) | 9 | mean 12.38 s |
 | + power rule + 0.08 m margin (27M) | **31 / 31** | **0** | mean 11.24 s |
 
-`../train_v2/margin_gate.py CKPT.zip` runs a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
+`../train_v2/margin_gate.py CKPT.zip` runs a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA 2026). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
 
 ### What the gym still gets wrong (2026-11-02)
 
@@ -113,7 +113,7 @@ These are modelled in four layers. The randomisation is wide on purpose.
 | control step | 50 ms ± 5 ms | the node's loop on the simulator clock |
 | **late steps** | up to 2 % of steps last 100 to 200 ms, last command held | AutoDRIVE with its window in front |
 
-Late steps are the one that matters. On ICRA with nominal physics, **2 % late steps crash pure pursuit x1.15 in 14 of 20 episodes**. 20 ms of observation age, or the ±5 ms jitter, crash none. That is why policies died with the AutoDRIVE window in front, and why the policy has to train with them.
+Late steps are the one that matters. On ICRA 2026 with nominal physics, **2 % late steps crash pure pursuit x1.15 in 14 of 20 episodes**. 20 ms of observation age, or the ±5 ms jitter, crash none. That is why policies died with the AutoDRIVE window in front, and why the policy has to train with them.
 
 The observation carries what is still in flight, so the problem stays Markov under delay. It includes the last steering command and the last throttle action, plus yaw rate and two accelerations from odometry, so the policy can feel grip and slides.
 
@@ -121,9 +121,9 @@ The observation carries what is still in flight, so the problem stays Markov und
 
 70 % of episodes use the twin and 30 % use `MODEL_EMPIRICAL`, a port of `../env/race_env.py`'s KS + slide model. A policy has to drive both, so it cannot exploit a mistake only one of them makes. `train_v2/evaluate.py` gates on both.
 
-## Tracks, so the policy learns driving and not ICRA
+## Tracks, so the policy learns driving and not one track
 
-- **Real tracks.** `practice`, plus `icra`, which is held out and is the test. IROS 2026's track-20260731 is a second SLAM map of the practice loop, so it is not listed.
+- **Real tracks.** `practice`, plus `icra` (ICRA 2026), which is held out by default and is the test. The `v2` policies in `../policies/` trained with `--holdout none`, so they have seen it. IROS 2026's track-20260731 is a second SLAM map of the practice loop, so it is not listed.
 - **200 generated tracks** (`tracks.py`). Random hull, then edge midpoints pushed in and out, which gives S-bends, hairpins and chicanes. 28 to 75 m long, 1.3 to 2.4 m wide, radii down to about 0.5 m. Built from a fixed seed per track, so every machine gets the same ones.
 - **Variants.** Every track is also mirrored and reversed. That doubles the corners in each direction and evens out left and right, which E2E_mu never had.
 - **Starts.** Random start point, ±60 % of the half width off centre, ±0.2 rad of heading, 0 to 5 m/s.
@@ -141,7 +141,7 @@ The observation carries what is still in flight, so the problem stays Markov und
 Three pieces make the racing line something the policy can find. None of them caps it.
 
 1. **Gamma 0.995** (10 s of look-ahead). A wide entry costs a little now and pays on the next straight.
-2. **A teacher** (`teacher.py`) for every track. The line is the minimum-curvature line inside the walls, which is outside-inside-outside (a bounded least squares on second differences, 0.35 m from the walls). Speed is planned with the friction ellipse. The teacher drives it with pure pursuit and is clean on every track and both models (ICRA 12.49 s, faster than the club line at x1.15).
+2. **A teacher** (`teacher.py`) for every track. The line is the minimum-curvature line inside the walls, which is outside-inside-outside (a bounded least squares on second differences, 0.35 m from the walls). Speed is planned with the friction ellipse. The teacher drives it with pure pursuit and is clean on every track and both models (ICRA 2026 12.49 s, faster than the club line at x1.15).
    - **BC warm start.** Training starts with behaviour cloning on the teacher, with action noise so recoveries are seen. The critic learns the teacher's returns.
    - **Potential shaping.** For the first 30 % of training a shaping term γΦ(s′) − Φ(s), Φ = −k (ey − ey_teacher)², pulls toward the teacher's line. It is potential based (Ng et al. 1999), so it does not change which policy is best, and it is turned down to 0.
 3. **The reward is pure lap time at the end.** Where the real physics prefers a later apex or a wider arc than minimum curvature, PPO is free to find it. To see whether it did, compare flying laps against `teacher_lap` in `info`.

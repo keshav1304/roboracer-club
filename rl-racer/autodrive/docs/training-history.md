@@ -13,7 +13,7 @@ Only the latest model, `ppo_20261215_183014`, is in [models/](../models/). The t
 
 Steps are the run's final step count. Laps are the most laps completed in one training episode.
 
-## 1. ICRA track, first reward (5–6 Nov)
+## 1. ICRA 2026 track, first reward (5–6 Nov)
 
 Reward: progress, lap, collision, speed, a centre-line term and a steer-rate term, with 75% random
 starts.
@@ -26,7 +26,7 @@ starts.
 | `ppo_20261105_132647` | `070810` | 1.68M | 0 | |
 | `ppo_20261105_135745` | `132647` | 1.80M | 0 | Reward flat at about 360. Crashed at the 33 m and 39 m hairpins |
 
-## 2. ICRA track, no centre-line term (5–6 Nov)
+## 2. ICRA 2026 track, no centre-line term (5–6 Nov)
 
 The centre-line term was removed, leaving progress, lap, collision, speed and steer rate.
 
@@ -36,7 +36,7 @@ The centre-line term was removed, leaving progress, lap, collision, speed and st
 | `ppo_20261105_194211` | `193415` | 137k | 0 | |
 | `ppo_20261105_203603` | `194211` checkpoint at 126k | 648k | 0 | |
 
-## 3. ICRA track, basic reward, stopping problem (6 Nov)
+## 3. ICRA 2026 track, basic reward, stopping problem (6 Nov)
 
 The steer-rate term was removed, which left progress, lap, collision and speed.
 
@@ -44,7 +44,7 @@ The steer-rate term was removed, which left progress, lap, collision and speed.
 | --- | --- | --- | --- | --- |
 | `ppo_20261106_013220` | new | 823k | 0 | Learned to stop and avoid crashing: long episodes, no progress |
 
-## 4. ICRA track, stall rule and random starts (6 Nov)
+## 4. ICRA 2026 track, stall rule and random starts (6 Nov)
 
 The stall rule was added: if the car stops making progress, the episode ends with the collision
 penalty.
@@ -53,7 +53,7 @@ penalty.
 | --- | --- | --- | --- | --- |
 | `ppo_20261106_062208` | new | 897k | **1** | 6 simulators. **Kept in `models/`** |
 
-## 5. ICRA track, wall and wrong-way terms (7 Nov, abandoned)
+## 5. ICRA 2026 track, wall and wrong-way terms (7 Nov, abandoned)
 
 | Run | Continued from | Steps | Laps | Notes |
 | --- | --- | --- | --- | --- |
@@ -66,10 +66,10 @@ distance driven. The reward is basic: progress, lap, collision and speed.
 
 | Run | Continued from | Steps | Laps | Notes |
 | --- | --- | --- | --- | --- |
-| `ppo_20261107_170651` | `ppo_20261105_135745` | 2.08M | 8 | Started from the ICRA model |
+| `ppo_20261107_170651` | `ppo_20261105_135745` | 2.08M | 8 | Started from the ICRA 2026 model |
 | `ppo_20261107_182816` | `170651` | 2.34M | **8** | 6 simulators. Best lap 10.8 s, average 11.3 s. **Kept in `models/`** |
 
-## 7. ICRA track, race-line reward (7–8 Nov)
+## 7. ICRA 2026 track, race-line reward (7–8 Nov)
 
 The reward follows the minimum-curvature race line
 [tracks/icra/track3_minimum_curvature_world.csv](../tracks/icra/track3_minimum_curvature_world.csv).
