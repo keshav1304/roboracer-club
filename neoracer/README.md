@@ -223,9 +223,3 @@ throttle × 6 m/s. The log line shows `ttc=` every second and `BRAKE` while brak
 | `random-obstacle-avoidance.md` | Notes on obstacle-avoidance options and why the sideways shift was chosen. |
 
 Sync from the Mac: `scp -r neoracer/* nvidia@<car-ip>:~/racing/`
-
-## Built by
-
-- **Keshav Mohta**
-
-Missing or wrong? Please fix this list in a PR.
