@@ -57,13 +57,3 @@ python train_v2/evaluate.py policies/rl_policy_v2_margin_s1_27M.npz
   [iros-2026-topic-rules.md](../roboracer-sim-competitions/iros-2026-topic-rules.md).
 - The AutoDRIVE results cover one track. The policy also drove 10 of 10 unseen tracks, but only in the gym.
 - The newest model in `autodrive/` has no recorded results yet.
-
-## Built by
-
-- **Rubi Wu**: the gym, its physics, the policies and the AutoDRIVE results
-- **Rishabh Mittal**: training inside AutoDRIVE, the recorded competition tracks, deployment
-- **Nathaniel**: training setup
-- **[@sanjanatata](https://github.com/sanjanatata)**: the original project scaffold
-- **Keshav Mohta**: the race line that pure pursuit and P5 follow
-
-Missing or wrong? Please fix this list in a PR.
