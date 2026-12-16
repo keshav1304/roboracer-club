@@ -1,6 +1,6 @@
 """Build f1tenth_gym track folders for the AutoDRIVE tracks from the club's own map files.
 
-Run from pods/rl/env:  python tracks/build_tracks.py
+Run from rl-racer/gym/env:  python tracks/build_tracks.py
 Source: roboracer-sim-competitions/icra-2026/autodrive_devkit/ in this repo.
     icra       comp_track.pgm      guided by comp_waypoints_works.csv   (ICRA 2026 compete track)
     practice   practice_track.pgm  guided by waypoints.csv              (AutoDRIVE practice track)

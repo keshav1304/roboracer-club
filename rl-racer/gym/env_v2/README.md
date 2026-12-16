@@ -3,7 +3,7 @@
 Owner Rubi. A gym env for the fully RL (end to end) policy, rebuilt around the two things that broke our policies in AutoDRIVE, **friction** and **lag**. The P5 env (`../env/`) and deploy node are untouched.
 
 ```bash
-cd pods/rl/env_v2
+cd rl-racer/gym/env_v2
 python test_v2.py          # physics vs AutoDRIVE, 19 checks, ~5 s. Must say "all checks passed"
 python validate_v2.py      # the full table below, ~1 min
 python calibrate.py        # open-loop manoeuvres for both vehicle models

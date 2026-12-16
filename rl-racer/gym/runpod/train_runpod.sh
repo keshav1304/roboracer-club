@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Train env_v2 policies on a RunPod CPU pod. Run from the repo root, or let the Dockerfile run it.
 #
-#   SEEDS="0 1 2" STEPS=40000000 bash pods/rl/runpod/train_runpod.sh
+#   SEEDS="0 1 2" STEPS=40000000 bash rl-racer/gym/runpod/train_runpod.sh
 #
 # Without Docker (a plain RunPod "Ubuntu + Python" CPU pod):
-#   git clone -b claude/brave-cerf-mnebxb https://github.com/keshav1304/roboracer-club && cd roboracer-club
-#   SETUP=1 bash pods/rl/runpod/train_runpod.sh
+#   git clone https://github.com/keshav1304/roboracer-club && cd roboracer-club
+#   SETUP=1 bash rl-racer/gym/runpod/train_runpod.sh
 #
 # Writes to /workspace (RunPod's persistent volume): track_cache/, runs/NAME/ (checkpoints, best_icra.zip,
 # icra_eval.jsonl, cfg.json) and logs/. TensorBoard:  tensorboard --logdir /workspace/runs/tb --bind_all
@@ -25,12 +25,12 @@ export ENV_V2_TRACK_CACHE=${ENV_V2_TRACK_CACHE:-$OUT/track_cache}
 
 if [ "${SETUP:-0}" = "1" ]; then
   pip install torch --index-url https://download.pytorch.org/whl/cpu
-  pip install -r pods/rl/runpod/requirements-v2.txt
+  pip install -r rl-racer/gym/runpod/requirements-v2.txt
   [ -d /opt/f1tenth_gym ] || git clone -b dev-humble https://github.com/f1tenth/f1tenth_gym /opt/f1tenth_gym
   (cd /opt/f1tenth_gym && git checkout bdaec14 && pip install --no-deps -e .)
 fi
 
-cd pods/rl
+cd rl-racer/gym
 mkdir -p "$OUT/logs" "$OUT/runs"
 ln -sfn "$OUT/runs" train_v2/runs
 echo "== $NCPU CPUs, seeds [$SEEDS], $WORKERS workers each, $STEPS steps, preset $PRESET, holdout $HOLDOUT"

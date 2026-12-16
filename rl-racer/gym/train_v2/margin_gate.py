@@ -1,6 +1,6 @@
 """Does a checkpoint keep room to the walls? ICRA, power rule on (8.0) and a 0.08 m wall margin around the collision box
 (the margin that keeps pure pursuit and P5 clean but crashes both end to end policies that touched in AutoDRIVE):
-twin + empirical nominal 3 laps, 10 randomised twin episodes x 3 laps. Run from pods/rl:  python3 margin_gate.py CKPT.zip"""
+twin + empirical nominal 3 laps, 10 randomised twin episodes x 3 laps. Run from rl-racer/gym:  python3 margin_gate.py CKPT.zip"""
 import os, sys
 import numpy as np
 sys.path.insert(0, 'env_v2')

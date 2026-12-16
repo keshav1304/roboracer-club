@@ -1,6 +1,6 @@
 """PPO on race_env with stable-baselines3. The setup that produced the P5 policy, as a starting point.
 
-Usage (from pods/rl):
+Usage (from rl-racer/gym):
   python train/train.py --preset p5 --steps 8000000 --seed 0 --name p5_s0
   python train/train.py --preset p5 --steps 4000000 --resume train/runs/p5_s0/ckpt_4499928_steps.zip --name p5_s0_more
   python train/train.py --preset r --steps 5000000 --seed 0 --name r_s0     # end to end, see ../STRATEGIES.md

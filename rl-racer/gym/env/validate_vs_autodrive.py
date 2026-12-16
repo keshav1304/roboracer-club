@@ -1,4 +1,4 @@
-"""Does this env reproduce what AutoDRIVE did? Run from pods/rl/env:  python validate_vs_autodrive.py
+"""Does this env reproduce what AutoDRIVE did? Run from rl-racer/gym/env:  python validate_vs_autodrive.py
 
 Drives the same drivers that were run in AutoDRIVE (ICRA 2026 build, 2026-10-25/26) the same way (from
 the spawn, nominal physics, grip shield as in AutoDRIVE) and prints the gym result next to AutoDRIVE's.

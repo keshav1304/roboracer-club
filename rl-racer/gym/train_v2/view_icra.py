@@ -1,6 +1,6 @@
 """Watch an env_v2 policy drive ICRA in the f1tenth gym, live, both physics models side by side (OpenCV window).
 
-  python3 train_v2/view_icra.py policies/rl_policy_v2_s0_8M.npz   # from pods/rl; nominal physics, real time, 5 laps
+  python3 train_v2/view_icra.py policies/rl_policy_v2_s0_8M.npz   # from rl-racer/gym; nominal physics, real time, 5 laps
   python3 train_v2/view_icra.py POLICY.npz --laps 10 --speed 2      # twice real time
   python3 train_v2/view_icra.py POLICY.npz --randomize --seed 3     # one randomised physics draw
   python3 train_v2/view_icra.py POLICY.npz --video out.mp4          # also record it (--headless for no window)

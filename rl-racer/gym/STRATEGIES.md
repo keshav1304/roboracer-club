@@ -105,7 +105,7 @@ That is 39 runs, about 200M steps and about 12 hours of training between Oct 24 
 ## Rerun any of them
 
 ```bash
-cd pods/rl
+cd rl-racer/gym
 python train/train.py --preset r --steps 5000000 --seed 0 --name r_s0
 python train/evaluate.py train/runs/r_s0/final.zip
 ```

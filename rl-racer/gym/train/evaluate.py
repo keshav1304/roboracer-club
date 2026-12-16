@@ -1,6 +1,6 @@
 """Check a policy before spending AutoDRIVE time on it.
 
-Usage (from pods/rl):
+Usage (from rl-racer/gym):
   python train/evaluate.py train/runs/p5_s0/ckpt_4499928_steps.zip      # a checkpoint, cfg.json next to it
   python train/evaluate.py deploy/rl_policy_P5.npz                       # or an exported policy
 Drives it the way it will run in AutoDRIVE (from the spawn, grip shield on) on three settings

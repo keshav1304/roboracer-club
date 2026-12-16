@@ -1,4 +1,4 @@
-"""Gates a v2 policy must pass before it spends AutoDRIVE time. Run from pods/rl:
+"""Gates a v2 policy must pass before it spends AutoDRIVE time. Run from rl-racer/gym:
 
   python train_v2/evaluate.py train_v2/runs/NAME/best_icra.zip       # a checkpoint
   python train_v2/evaluate.py deploy/rl_policy_v2.npz                 # or the exported file

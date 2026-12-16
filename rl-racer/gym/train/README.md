@@ -14,7 +14,7 @@ Owner Nathaniel. These are the scripts from the runs that produced the deployed 
 git clone -b dev-humble https://github.com/f1tenth/f1tenth_gym
 pip install -e f1tenth_gym
 pip install "stable-baselines3>=2.3" gymnasium tensorboard
-cd pods/rl/env && python test_race_env.py         # should end with "all checks passed"
+cd rl-racer/gym/env && python test_race_env.py         # should end with "all checks passed"
 ```
 
 We used Python 3.13, f1tenth_gym dev-humble at commit bdaec14, gymnasium 0.29, stable-baselines3 2.9 and torch 2.14 on CPU.
@@ -22,7 +22,7 @@ We used Python 3.13, f1tenth_gym dev-humble at commit bdaec14, gymnasium 0.29, s
 ## The P5 setup
 
 ```bash
-cd pods/rl
+cd rl-racer/gym
 python train/train.py --preset p5 --steps 8000000 --seed 0 --name p5_s0
 python train/evaluate.py train/runs/p5_s0/ckpt_4499928_steps.zip
 python train/export_policy.py train/runs/p5_s0/ckpt_4499928_steps.zip deploy/rl_policy_mine.npz

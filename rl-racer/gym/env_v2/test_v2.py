@@ -1,4 +1,4 @@
-"""Checks env_v2 against AutoDRIVE. Run from pods/rl/env_v2:  python test_v2.py   (about 1 minute)
+"""Checks env_v2 against AutoDRIVE. Run from rl-racer/gym/env_v2:  python test_v2.py   (about 1 minute)
 
 If you change vehicle.py and this fails, the env no longer matches what we measured in AutoDRIVE.
 """

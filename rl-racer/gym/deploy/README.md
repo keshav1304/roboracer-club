@@ -19,7 +19,7 @@ The simulator and the ROS 2 container are set up as in [roboracer-sim-competitio
 cd roboracer-sim-competitions/icra-2026
 docker run --platform linux/amd64 --name icra-2026-api --rm -it -p 4567:4567 \
   -v "$(pwd)/autodrive_devkit":/home/autodrive_devkit/src/autodrive_devkit \
-  -v "$(cd ../../pods/rl/deploy && pwd)":/rl \
+  -v "$(cd ../../rl-racer/gym/deploy && pwd)":/rl \
   --entrypoint /bin/bash penn-roboracer/icra-2026-api:latest \
   -c 'cd /home/autodrive_devkit && colcon build && source install/setup.bash && ros2 launch autodrive_roboracer bringup_headless.launch.py'
 ```

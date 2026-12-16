@@ -1,4 +1,4 @@
-"""Checks for race_env. Run from pods/rl/env:  python test_race_env.py
+"""Checks for race_env. Run from rl-racer/gym/env:  python test_race_env.py
 
 1. SB3 check_env passes with no warnings, end to end and in residual mode.
 2. The observation matches the contract (110 float32, 112 in residual mode, LiDAR in 0..1, then speed and

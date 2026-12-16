@@ -1,4 +1,4 @@
-"""Does env_v2 reproduce what AutoDRIVE did? Run from pods/rl/env_v2:  python validate_v2.py
+"""Does env_v2 reproduce what AutoDRIVE did? Run from rl-racer/gym/env_v2:  python validate_v2.py
 
 The same drivers that ran in AutoDRIVE (ICRA 2026 compete build, 2026-10-25/26), driven the same way:
 from the spawn, nominal physics, on both vehicle models.

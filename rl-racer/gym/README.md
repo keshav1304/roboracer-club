@@ -41,14 +41,13 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 
 [STRATEGIES.md](STRATEGIES.md) has every approach we trained (end to end R, T, S, X and M, and residual P to P5), how the reward got from the whiteboard to v3, and the full training log.
 
-`configs/` and `maps/` are empty placeholders from the pod scaffold.
 
 ## Quick start
 
 Install the gym and training packages first (Setup in [train/README.md](train/README.md)). Then
 
 ```bash
-cd pods/rl/env && python test_race_env.py          # the env works and matches its contract
+cd rl-racer/gym/env && python test_race_env.py          # the env works and matches its contract
 python validate_vs_autodrive.py                    # gym vs AutoDRIVE, side by side
 cd .. && python train/evaluate.py deploy/rl_policy_P5.npz
 ```

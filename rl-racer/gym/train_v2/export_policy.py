@@ -1,6 +1,6 @@
 """SB3 checkpoint -> .npz the v2 deploy node reads (numpy only, no torch), with the env_v2 contract inside.
 
-Usage (from pods/rl):  python train_v2/export_policy.py train_v2/runs/NAME/best_icra.zip deploy/rl_policy_v2.npz
+Usage (from rl-racer/gym):  python train_v2/export_policy.py train_v2/runs/NAME/best_icra.zip deploy/rl_policy_v2.npz
 Checks the numpy actor against SB3 on random observations before writing.
 """
 import json

@@ -1,6 +1,6 @@
 """PPO on env_v2, started from the teacher. The setup for the end to end (fully RL) policy.
 
-Usage (from pods/rl):
+Usage (from rl-racer/gym):
   python train_v2/train.py --name e2e_s0 --seed 0 --steps 40000000              # the default recipe
   python train_v2/train.py --name smoke --steps 200000 --workers 4 --bc-steps 20000 --gen 8   # quick check
   python train_v2/train.py --name e2e_s0_more --resume train_v2/runs/e2e_s0/final.zip --steps 20000000

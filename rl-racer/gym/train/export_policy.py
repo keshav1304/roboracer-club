@@ -1,7 +1,7 @@
 """Export a trained PPO policy (actor only) plus everything the deploy node needs into one .npz, so it
 runs next to the AutoDRIVE bridge with numpy alone (no torch there).
 
-Usage (from pods/rl):
+Usage (from rl-racer/gym):
   python train/export_policy.py train/runs/p5_s0/ckpt_4499928_steps.zip deploy/rl_policy_mine.npz
 Reads cfg.json next to the checkpoint (written by train.py) to rebuild the same env. Saves the actor
 weights (112 -> 256 -> 256 -> 2, tanh), the residual scales, the reference line with its speed plan and
