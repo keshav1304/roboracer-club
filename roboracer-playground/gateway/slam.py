@@ -55,7 +55,7 @@ class SlamManager:
         self._save_client = None
 
         # Mapping-session state (reported in the status stream).
-        self.drive: Optional[str] = None       # "wall_follow" | "manual"
+        self.drive: Optional[str] = None       # "wall_follow" | "follow_gap" | "manual"
         self.auto_stop: bool = False
         self.lap_done: bool = False
         self._start_lap: Optional[int] = None

@@ -86,6 +86,8 @@ export interface LagStats {
   sim_hz: number | null;
 }
 
+export type SlamDrive = "manual" | "wall_follow" | "follow_gap";
+
 export interface GatewayStatus {
   wsConnected: boolean;
   simConnected: boolean;
@@ -577,7 +579,7 @@ export function useGateway(url: string, token: string) {
 
   // --- Mapping commands ---
   const slamStart = useCallback(
-    (drive: "manual" | "wall_follow", params?: Record<string, number>) =>
+    (drive: SlamDrive, params?: Record<string, number>) =>
       send({ type: "slam_start", drive, auto_stop: false, params }),
     [send]
   );

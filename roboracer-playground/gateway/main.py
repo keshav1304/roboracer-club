@@ -66,9 +66,14 @@ LIDAR_HZ = float(os.environ.get("LIDAR_HZ", "10"))
 LIDAR_STRIDE = int(os.environ.get("LIDAR_STRIDE", "4"))  # 1080 -> 270 beams
 SIM_TIMEOUT_S = 1.5  # data older than this => sim considered disconnected
 
-# Defaults applied when mapping starts with wall_follow and the UI
-# did not send an explicit param set. Prefer slow, stable mapping.
-MAPPING_PRESET = {"throttle": 0.03, "desired_dist": 0.8, "lookahead": 0.5}
+# Defaults applied when mapping starts with a reactive controller and
+# the UI did not send an explicit param set. Prefer slow, stable mapping.
+MAPPING_PRESETS = {
+    "wall_follow": {"throttle": 0.03, "desired_dist": 0.8, "lookahead": 0.5},
+    "follow_gap": {"throttle": 0.03},
+}
+AUTONOMOUS_MAPPING_DRIVES = frozenset(MAPPING_PRESETS)
+SLAM_DRIVES = AUTONOMOUS_MAPPING_DRIVES | {"manual"}
 
 
 def _jsonable(obj):
@@ -1023,7 +1028,7 @@ def rest_raceline(name: str, token: Optional[str] = None):
 def _handle_slam_start(msg: Dict) -> Dict:
     """Blocking; run in executor."""
     drive = msg.get("drive", "manual")
-    if drive not in ("manual", "wall_follow"):
+    if drive not in SLAM_DRIVES:
         return {"ok": False, "reason": f"Unknown drive mode: {drive}"}
     if algo.running in MAP_CONTROLLER_ALGOS:
         algo.stop()
@@ -1038,20 +1043,20 @@ def _handle_slam_start(msg: Dict) -> Dict:
     if not result["ok"]:
         return result
 
-    if drive == "wall_follow":
-        preset = dict(MAPPING_PRESET)
-        preset.update(_tunable_params("wall_follow", msg.get("params")))
-        algo.remember_params("wall_follow", preset)
-        started = algo.start("wall_follow", extra_ros_params=preset)
+    if drive in AUTONOMOUS_MAPPING_DRIVES:
+        preset = dict(MAPPING_PRESETS.get(drive, {}))
+        preset.update(_tunable_params(drive, msg.get("params")))
+        algo.remember_params(drive, preset)
+        started = algo.start(drive, extra_ros_params=preset)
         if not started["ok"]:
             slam_mgr.stop()
             return {"ok": False,
-                    "reason": f"wall_follow failed: {started['reason']}"}
+                    "reason": f"{drive} failed: {started['reason']}"}
     return {"ok": True, "drive": drive}
 
 
 def _handle_slam_stop() -> Dict:
-    if slam_mgr.drive == "wall_follow":
+    if slam_mgr.drive in AUTONOMOUS_MAPPING_DRIVES:
         algo.stop()
     result = slam_mgr.stop()
     if ros_node is not None:

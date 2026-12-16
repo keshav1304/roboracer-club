@@ -6,7 +6,8 @@ telemetry visualizations — while the Unity simulator runs on your
 computer.
 
 It also includes **Map-based** algorithms: a guided three-step workflow that
-maps the track with SLAM (driven by a slow wall follow or manually),
+maps the track with SLAM (driven by a slow wall follow, follow the gap,
+or manually),
 generates and hand-edits an optimal raceline, and tracks it with pure
 pursuit or MPC — all from the browser. See [§4 Map-based](#4-map-based).
 
@@ -284,11 +285,15 @@ Shift-drag = pan while editing).
    you chose:
    - **Auto — slow wall follow**: sim in *Autonomous* mode; the backend
      drives a conservative wall-follow lap (throttle slider applies live).
+   - **Auto — Follow the Gap**: same as above, but steers toward the widest
+     opening instead of holding a distance to one wall. In our simulator
+     test it touched walls a few times per lap and wall follow didn't, so
+     try wall follow first.
    - **Manual**: drive yourself, slowly and smoothly.
 2. Click **Start Mapping**. slam_toolbox starts on the backend and the
    live occupancy grid grows on the canvas (car pose + trail overlaid).
-   In wall-follow mode, the same tunable parameters as Playground Wall
-   Follow are available before and during mapping (live via SetParameters).
+   In both auto modes, that algorithm's usual tunable parameters are
+   available before and during mapping (live via SetParameters).
 3. Drive several slow laps so loop closures can refine the map, then
    click **Save Map…** and give it a name (e.g. `track-20260719`). Maps
    are stored under `/data/maps/<name>/` (yaml + pgm + meta, including
