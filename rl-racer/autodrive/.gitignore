@@ -1,7 +1,7 @@
 # Personal settings (simulator paths)
 launch.local.bash
 
-# Training output. Only the final models listed in models/README.md are committed.
+# Training output. Only the final models un-ignored below are committed.
 models/**
 !models/ppo_20261215_183014
 !models/ppo_20261215_183014/final.zip

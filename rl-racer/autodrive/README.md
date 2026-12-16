@@ -21,6 +21,9 @@ Stop with `docker stop -t 60 autodrive-ppo-job` (saves `final.zip`), then close 
 
 ## Three Models
 
+These are earlier models and are not in this folder. Models 2 and 3 are on the `rl-pod-env` branch, in
+`pods/rl/autodrive/models/`.
+
 ### 1. Original model
 **Model:** `ppo_20261105_135745`
 **Trained on:** ICRA track, 1,798,841 steps

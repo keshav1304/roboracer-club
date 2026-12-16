@@ -3,7 +3,8 @@
 Each run's name is its start time in UTC: `ppo_YYYYMMDD_HHMMSS`. Continuing from a saved model
 starts a new run, so one line of training can span several runs.
 
-Only the three models in [models/](../models/README.md) are in the repository. Everything else is in
+Only the latest model, `ppo_20261215_183014`, is in [models/](../models/). The three marked **Kept in
+`models/`** below are on the `rl-pod-env` branch, in `pods/rl/autodrive/models/`. Everything else is in
 `archive/` on the development PC:
 
 - `archive/models/`: the other runs' models and checkpoints
