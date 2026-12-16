@@ -8,7 +8,11 @@ import {
 } from "react";
 import type { Telemetry, Transform2D } from "@/lib/useGateway";
 import type { EditTool } from "@/lib/useMapping";
-import { decodeOccB64, occupancyToCanvas } from "@/lib/occupancyMap";
+import {
+  clampOccupancyPoint,
+  decodeOccB64,
+  occupancyToCanvas,
+} from "@/lib/occupancyMap";
 
 /** Identity of a map image to render (live SLAM frame or saved map). */
 export interface TrackSource {
@@ -59,6 +63,10 @@ interface Props {
   onStroke?: (points: [number, number][], tool: EditTool, radius: number) => void;
   onAnchorsChange?: (anchors: [number, number][], commit: boolean) => void;
   onAnchorSelect?: (index: number | null) => void;
+  /** Always fired when an anchor pointer gesture ends (including cancel). */
+  onAnchorDragEnd?: () => void;
+  /** Min wall clearance (m) enforced while dragging/inserting anchors. */
+  wallMargin?: number;
   emptyText?: string;
   title: string;
   subtitle: string;
@@ -144,6 +152,8 @@ export default function TrackCanvas({
   onStroke,
   onAnchorsChange,
   onAnchorSelect,
+  onAnchorDragEnd,
+  wallMargin = 0,
   emptyText = "Start mapping or select a saved map",
   title,
   subtitle,
@@ -160,11 +170,13 @@ export default function TrackCanvas({
     canvas: HTMLCanvasElement | null;
     width: number;
     height: number;
+    occ: Int8Array | null;
   }>({
     key: "",
     canvas: null,
     width: 0,
     height: 0,
+    occ: null,
   });
   const viewRef = useRef<View>({ scale: 40, cx: 0, cy: 0, fitted: null });
   const stateRef = useRef({
@@ -181,6 +193,7 @@ export default function TrackCanvas({
     mode,
     tool,
     brushRadius,
+    wallMargin,
   });
   stateRef.current = {
     source,
@@ -196,9 +209,10 @@ export default function TrackCanvas({
     mode,
     tool,
     brushRadius,
+    wallMargin,
   };
-  const cbRef = useRef({ onStroke, onAnchorsChange, onAnchorSelect });
-  cbRef.current = { onStroke, onAnchorsChange, onAnchorSelect };
+  const cbRef = useRef({ onStroke, onAnchorsChange, onAnchorSelect, onAnchorDragEnd });
+  cbRef.current = { onStroke, onAnchorsChange, onAnchorSelect, onAnchorDragEnd };
 
   // interaction state
   const dragRef = useRef<{
@@ -208,6 +222,7 @@ export default function TrackCanvas({
     viewCx: number;
     viewCy: number;
     anchorIdx: number;
+    lastValidWorld: [number, number] | null;
     strokeWorld: [number, number][];
   }>({
     kind: "none",
@@ -216,6 +231,7 @@ export default function TrackCanvas({
     viewCx: 0,
     viewCy: 0,
     anchorIdx: -1,
+    lastValidWorld: null,
     strokeWorld: [],
   });
   const mouseRef = useRef<{ x: number; y: number; inside: boolean }>({
@@ -237,7 +253,7 @@ export default function TrackCanvas({
   // --- occupancy → offscreen canvas -----------------------------------------
   useEffect(() => {
     if (!sourceKey) {
-      mapBmpRef.current = { key: "", canvas: null, width: 0, height: 0 };
+      mapBmpRef.current = { key: "", canvas: null, width: 0, height: 0, occ: null };
       return;
     }
     if (mapBmpRef.current.key === sourceKey && mapBmpRef.current.canvas) {
@@ -253,6 +269,7 @@ export default function TrackCanvas({
         canvas: occupancyToCanvas(occ, w, h),
         width: w,
         height: h,
+        occ,
       };
       // Keep fitted across key/version/liveSeq rebuilds — auto-fit only when
       // fitKey changes in the render loop, so pan/zoom is not fought.
@@ -285,7 +302,7 @@ export default function TrackCanvas({
       };
     }
 
-    mapBmpRef.current = { key: "", canvas: null, width: 0, height: 0 };
+    mapBmpRef.current = { key: "", canvas: null, width: 0, height: 0, occ: null };
     return () => {
       cancelled = true;
     };
@@ -319,6 +336,41 @@ export default function TrackCanvas({
       s.height - 1 - (wy - s.origin[1]) / s.resolution,
     ] as [number, number];
   }, []);
+
+  /** Snap a world point to ≥ wallMargin from occupied/unknown cells. */
+  const clampWorld = useCallback(
+    (wx: number, wy: number, from?: [number, number] | null): [number, number] => {
+      const src = stateRef.current.source;
+      const bmp = mapBmpRef.current;
+      const margin = stateRef.current.wallMargin ?? 0;
+      if (!src || !bmp.occ || bmp.width < 1 || bmp.height < 1 || margin <= 0) {
+        return [wx, wy];
+      }
+      const col = (wx - src.origin[0]) / src.resolution;
+      const row = bmp.height - 1 - (wy - src.origin[1]) / src.resolution;
+      let fromCol: number | undefined;
+      let fromRow: number | undefined;
+      if (from) {
+        fromCol = (from[0] - src.origin[0]) / src.resolution;
+        fromRow = bmp.height - 1 - (from[1] - src.origin[1]) / src.resolution;
+      }
+      const [cc, rr] = clampOccupancyPoint(
+        bmp.occ,
+        bmp.width,
+        bmp.height,
+        col,
+        row,
+        margin / src.resolution,
+        fromCol,
+        fromRow
+      );
+      return [
+        src.origin[0] + cc * src.resolution,
+        src.origin[1] + (bmp.height - 1 - rr) * src.resolution,
+      ];
+    },
+    []
+  );
 
   /**
    * Convert a world-frame point (odom) into map-frame coordinates for overlay.
@@ -649,7 +701,7 @@ export default function TrackCanvas({
       if (!st.anchors) return -1;
       for (let i = 0; i < st.anchors.length; i++) {
         const p = worldToCanvas(st.anchors[i][0], st.anchors[i][1], w, h);
-        if (Math.hypot(p.x - px, p.y - py) <= 9) return i;
+        if (Math.hypot(p.x - px, p.y - py) <= 12) return i;
       }
       return -1;
     },
@@ -663,7 +715,7 @@ export default function TrackCanvas({
       const a = st.anchors;
       if (!a || a.length < 2) return -1;
       let best = -1;
-      let bestD = 9;
+      let bestD = 14;
       for (let i = 0; i < a.length; i++) {
         const j = (i + 1) % a.length;
         const p1 = worldToCanvas(a[i][0], a[i][1], w, h);
@@ -691,7 +743,6 @@ export default function TrackCanvas({
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      canvas.setPointerCapture(e.pointerId);
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
@@ -711,6 +762,14 @@ export default function TrackCanvas({
         return;
       }
 
+      // Capture only after we know this is a real gesture, and never for
+      // right-click — a held capture steals later clicks on the sidebar.
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture unsupported */
+      }
+
       if (st.mode === "edit-map" && st.tool !== "none" && !panButtons) {
         const wpt = canvasToWorld(px, py, w, h);
         drag.kind = "stroke";
@@ -723,6 +782,9 @@ export default function TrackCanvas({
         if (ai >= 0) {
           drag.kind = "anchor";
           drag.anchorIdx = ai;
+          drag.lastValidWorld = st.anchors
+            ? [st.anchors[ai][0], st.anchors[ai][1]]
+            : null;
           cbRef.current.onAnchorSelect?.(ai);
           return;
         }
@@ -730,11 +792,13 @@ export default function TrackCanvas({
         if (seg >= 0 && st.anchors) {
           // Insert a new anchor on the clicked segment and start dragging it.
           const wpt = canvasToWorld(px, py, w, h);
+          const clamped = clampWorld(wpt.x, wpt.y);
           const next = [...st.anchors];
-          next.splice(seg + 1, 0, [wpt.x, wpt.y]);
+          next.splice(seg + 1, 0, clamped);
           cbRef.current.onAnchorsChange?.(next, false);
           drag.kind = "anchor";
           drag.anchorIdx = seg + 1;
+          drag.lastValidWorld = clamped;
           cbRef.current.onAnchorSelect?.(seg + 1);
           return;
         }
@@ -743,7 +807,7 @@ export default function TrackCanvas({
 
       drag.kind = "pan";
     },
-    [canvasToWorld, hitAnchor, hitSegment]
+    [canvasToWorld, clampWorld, hitAnchor, hitSegment]
   );
 
   const onPointerMove = useCallback(
@@ -775,20 +839,27 @@ export default function TrackCanvas({
         }
       } else if (drag.kind === "anchor" && st.anchors) {
         const wpt = canvasToWorld(px, py, w, h);
+        const clamped = clampWorld(wpt.x, wpt.y, drag.lastValidWorld);
         const next = [...st.anchors];
         if (drag.anchorIdx >= 0 && drag.anchorIdx < next.length) {
-          next[drag.anchorIdx] = [wpt.x, wpt.y];
+          next[drag.anchorIdx] = clamped;
+          drag.lastValidWorld = clamped;
           cbRef.current.onAnchorsChange?.(next, false);
         }
       }
     },
-    [canvasToWorld]
+    [canvasToWorld, clampWorld]
   );
 
   const finishDrag = useCallback(() => {
     const drag = dragRef.current;
     const st = stateRef.current;
-    if (drag.kind === "stroke" && drag.strokeWorld.length > 0) {
+    const kind = drag.kind;
+    if (kind === "none") {
+      cbRef.current.onAnchorDragEnd?.();
+      return;
+    }
+    if (kind === "stroke" && drag.strokeWorld.length > 0) {
       const pts: [number, number][] = [];
       for (const [x, y] of drag.strokeWorld) {
         const p = worldToMapPixel(x, y);
@@ -797,17 +868,26 @@ export default function TrackCanvas({
       if (pts.length && st.tool !== "none") {
         cbRef.current.onStroke?.(pts, st.tool, st.brushRadius);
       }
-    } else if (drag.kind === "anchor" && st.anchors) {
+    } else if (kind === "anchor" && st.anchors) {
       cbRef.current.onAnchorsChange?.([...st.anchors], true);
     }
     drag.kind = "none";
     drag.strokeWorld = [];
     drag.anchorIdx = -1;
+    drag.lastValidWorld = null;
+    cbRef.current.onAnchorDragEnd?.();
   }, [worldToMapPixel]);
 
-  const onPointerUp = useCallback(
+  const endPointer = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
-      canvasRef.current?.releasePointerCapture(e.pointerId);
+      const canvas = canvasRef.current;
+      if (canvas && canvas.hasPointerCapture(e.pointerId)) {
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          /* already released */
+        }
+      }
       finishDrag();
     },
     [finishDrag]
@@ -925,7 +1005,9 @@ export default function TrackCanvas({
             style={{ cursor, touchAction: "none" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
+            onPointerUp={endPointer}
+            onPointerCancel={endPointer}
+            onLostPointerCapture={() => finishDrag()}
             onPointerLeave={() => {
               mouseRef.current.inside = false;
             }}

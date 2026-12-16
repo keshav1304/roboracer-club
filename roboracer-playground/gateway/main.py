@@ -1304,13 +1304,13 @@ async def ws_endpoint(ws: WebSocket):
                         await send({"type": "map_frame", "cleared": True})
 
                 for event in opt_mgr.events_since(last_opt_seq):
-                    last_opt_seq = event["seq"]
                     # Keep envelope type "opt_progress"; the phase lives in "event"
                     # so it does not clobber the WS message type.
                     ev = {k: v for k, v in event.items() if k != "type"}
                     ev["type"] = "opt_progress"
                     ev["event"] = event.get("type", "progress")
                     await send(ev)
+                    last_opt_seq = event["seq"]
 
                 for event in broadcast.since(last_bcast_seq):
                     last_bcast_seq = event["seq"]

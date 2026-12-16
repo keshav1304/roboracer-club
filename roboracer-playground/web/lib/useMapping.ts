@@ -83,7 +83,13 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
   const httpBase = useMemo(() => httpBaseFromWs(gatewayUrl), [gatewayUrl]);
   const tokenQS = token ? `token=${encodeURIComponent(token)}` : "";
 
-  const [step, setStep] = useState<MappingStep>("map");
+  const [step, setStepState] = useState<MappingStep>("map");
+  const draggingRef = useRef(false);
+
+  const setStep = useCallback((next: MappingStep) => {
+    if (next !== "raceline") draggingRef.current = false;
+    setStepState(next);
+  }, []);
 
   // --- artifact lists -----------------------------------------------------
   const [maps, setMaps] = useState<MapMeta[]>([]);
@@ -164,6 +170,8 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
   const reqIdRef = useRef(0);
   const acceptedReqRef = useRef(0);
   const recomputeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const optRunningGwRef = useRef(gw.status.optRunning);
+  optRunningGwRef.current = gw.status.optRunning;
 
   const setEditorMap = useCallback((name: string | null) => {
     setEditorMapState(name);
@@ -171,6 +179,7 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
     setRaceline(null);
     setSelectedAnchor(null);
     setOpt(IDLE_OPT);
+    draggingRef.current = false;
   }, []);
 
   /** Debounced authoritative recompute on the gateway. */
@@ -187,12 +196,17 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
   );
 
   const setAnchors = useCallback(
-    (pts: [number, number][]) => {
+    (pts: [number, number][], opts?: { dragging?: boolean }) => {
+      draggingRef.current = Boolean(opts?.dragging);
       setAnchorsState(pts);
       scheduleRecompute(editorMap, pts, fastParams);
     },
     [editorMap, fastParams, scheduleRecompute]
   );
+
+  const endAnchorDrag = useCallback(() => {
+    draggingRef.current = false;
+  }, []);
 
   const setFastParam = useCallback(
     (name: string, value: number) => {
@@ -205,6 +219,15 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
     [editorMap, anchors, scheduleRecompute]
   );
 
+  /** Wall margin used by both CMA-ES generate and live anchor editing. */
+  const setMargin = useCallback(
+    (value: number) => {
+      setOptParams((p) => ({ ...p, margin: value }));
+      setFastParam("margin", value);
+    },
+    [setFastParam]
+  );
+
   // Accept authoritative recompute results (latest request wins).
   useEffect(() => {
     const data = gw.racelineData;
@@ -212,7 +235,12 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
     const id = Number(data.req_id ?? 0);
     if (id < acceptedReqRef.current) return;
     acceptedReqRef.current = id;
-    if (data.ok) setRaceline(data);
+    if (data.ok) {
+      setRaceline(data);
+      if (data.anchors?.length && !draggingRef.current) {
+        setAnchorsState(data.anchors);
+      }
+    }
   }, [gw.racelineData]);
 
   // Optimizer event stream → local optimizer state.
@@ -243,6 +271,11 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
       }));
       if (ev.raceline?.ok) setRaceline(ev.raceline);
       if (ev.anchors?.length) setAnchorsState(ev.anchors);
+      if (ev.params?.margin != null) {
+        const m = ev.params.margin;
+        setFastParams((prev) => ({ ...prev, margin: m }));
+        setOptParams((p) => ({ ...p, margin: m }));
+      }
     } else if (phase === "error") {
       setOpt((o) => ({
         ...o,
@@ -251,9 +284,50 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
         error: ev.reason ?? "Optimization failed",
       }));
     } else if (phase === "cancelled") {
-      setOpt((o) => ({ ...o, running: false, preview: null }));
+      setOpt((o) => ({ ...o, running: false, preview: null, error: null }));
     }
   }, [gw.optEvent]);
+
+  // If the WS drops mid-optimize, or the gateway stops without a terminal
+  // event, drop out of the stuck spinner.
+  useEffect(() => {
+    if (!opt.running) return;
+    if (!gw.status.wsConnected) {
+      setOpt((o) => ({
+        ...o,
+        running: false,
+        preview: null,
+        error: o.error ?? "Gateway disconnected",
+      }));
+    }
+  }, [opt.running, gw.status.wsConnected]);
+
+  const wasGwOptRef = useRef(false);
+  useEffect(() => {
+    const gwRun = gw.status.optRunning;
+    if (opt.running && wasGwOptRef.current && !gwRun) {
+      setOpt((o) => ({ ...o, running: false, preview: null }));
+    }
+    wasGwOptRef.current = gwRun;
+  }, [gw.status.optRunning, opt.running]);
+
+  useEffect(() => {
+    if (!opt.running || gw.status.optRunning) return;
+    const t = window.setTimeout(() => {
+      if (optRunningGwRef.current) return;
+      setOpt((o) =>
+        o.running
+          ? {
+              ...o,
+              running: false,
+              preview: null,
+              error: o.error ?? "Optimization failed to start",
+            }
+          : o
+      );
+    }, 8000);
+    return () => window.clearTimeout(t);
+  }, [opt.running, gw.status.optRunning]);
 
   const startOptimize = useCallback(() => {
     if (!editorMap) return;
@@ -271,6 +345,9 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
       setOpt(IDLE_OPT);
       if (meta.params) {
         setFastParams((prev) => ({ ...prev, ...meta.params }));
+        if (meta.params.margin != null) {
+          setOptParams((p) => ({ ...p, margin: meta.params!.margin }));
+        }
       }
       try {
         const res = await fetchJson(`/racelines/${meta.name}`);
@@ -349,10 +426,12 @@ export function useMapping(gw: Gateway, gatewayUrl: string, token: string) {
     anchors,
     setAnchors,
     setAnchorsState,
+    endAnchorDrag,
     selectedAnchor,
     setSelectedAnchor,
     fastParams,
     setFastParam,
+    setMargin,
     optParams,
     setOptParams,
     raceline,

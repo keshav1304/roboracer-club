@@ -78,7 +78,7 @@ export default function RacelineStep({ gw, lab }: Props) {
           step={0.01}
           value={lab.optParams.margin}
           disabled={opt.running}
-          onChange={(v) => lab.setOptParams((p) => ({ ...p, margin: v }))}
+          onChange={(v) => lab.setMargin(v)}
         />
         <SliderRow
           label="Budget (evaluations)"
@@ -167,8 +167,9 @@ export default function RacelineStep({ gw, lab }: Props) {
         ) : (
           <div className="note-inline">
             Generate a line above or load one below. Drag white anchors on the
-            map to edit. Click the line to add an anchor; right-click or Delete
-            to remove one.
+            map to edit — they stay at least the wall margin from obstacles.
+            Click the line to add an anchor; right-click or Delete to remove
+            one.
           </div>
         )}
         <SliderRow

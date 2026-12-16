@@ -312,7 +312,8 @@ Shift-drag = pan while editing).
 3. When it finishes, the line appears color-coded by target velocity
    (blue = slow, red = fast) with ~40 draggable anchor handles:
    - drag an anchor to reshape the line (the backend refits the spline,
-     Frenet frame, and velocity profile in real time);
+     Frenet frame, and velocity profile in real time). Anchors always stay
+     at least the **wall margin** away from walls;
    - click the line between anchors to insert one;
    - right-click an anchor (or select + Delete) to remove it;
    - segments closer to a wall than the margin get a red halo.
@@ -331,15 +332,15 @@ Shift-drag = pan while editing).
    selected controller against that raceline's CSV.
 2. Tune controller parameters live (lookahead / velocity scale for Pure
    Pursuit; cost weights and throttle gains for MPC).
+   Pure Pursuit's **Lookahead mode** is *Fixed* (one distance) or *Adaptive*,
+   which looks further ahead as the car speeds up:
+   `L = clamp(max_lookahead × speed / lookahead_ratio, min_lookahead, max_lookahead)`.
 3. The canvas shows the raceline, car, trail, and controller overlay
    (lookahead target or MPC horizon); the side charts show v(s) with the
    car's live position and speed, plus pose error; the left panel keeps
    a lap-time board. Status includes `localize.localized` once
    particle-filter covariance has converged.
 
-   Pure Pursuit's **Lookahead mode** is *Fixed* (one distance) or *Adaptive*,
-   which looks further ahead as the car speeds up:
-   `L = clamp(max_lookahead × speed / lookahead_ratio, min_lookahead, max_lookahead)`.
 Notes:
 
 - Maps and racelines persist in `roboracer-playground/data/` (mounted as

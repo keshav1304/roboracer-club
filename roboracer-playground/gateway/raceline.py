@@ -16,7 +16,8 @@ import os
 import sys
 import threading
 import time
-from typing import Dict, List, Optional
+from collections import deque
+from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -112,6 +113,55 @@ def _clearance_m(world_pts: np.ndarray, ctx: Dict) -> np.ndarray:
     return ctx["dist_map"][rows, cols] * res
 
 
+def _nearest_margin_cell(
+    row: float, col: float, dist_map: np.ndarray, margin_px: float
+) -> Tuple[int, int]:
+    """4-connected BFS to the nearest cell with dist ≥ margin_px."""
+    h, w = dist_map.shape
+    r0 = int(np.clip(round(row), 0, h - 1))
+    c0 = int(np.clip(round(col), 0, w - 1))
+    if dist_map[r0, c0] >= margin_px:
+        return r0, c0
+    seen = np.zeros((h, w), dtype=np.uint8)
+    q = deque([(r0, c0)])
+    seen[r0, c0] = 1
+    visits = 0
+    while q and visits < 40000:
+        rr, cc = q.popleft()
+        visits += 1
+        if dist_map[rr, cc] >= margin_px:
+            return rr, cc
+        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nr, nc = rr + dr, cc + dc
+            if 0 <= nr < h and 0 <= nc < w and not seen[nr, nc]:
+                seen[nr, nc] = 1
+                q.append((nr, nc))
+    return r0, c0
+
+
+def _clamp_anchors(pts: np.ndarray, ctx: Dict, margin_m: float) -> np.ndarray:
+    """Project anchors that violate wall clearance onto the margin contour."""
+    if margin_m <= 0 or len(pts) == 0:
+        return pts
+    res, origin = ctx["res"], ctx["origin"]
+    h, w = ctx["img_h"], ctx["img_w"]
+    dist_map = ctx["dist_map"]
+    margin_px = margin_m / res
+    out = np.array(pts, dtype=float, copy=True)
+    for i, (wx, wy) in enumerate(out):
+        col = (wx - origin[0]) / res
+        row = h - 1 - (wy - origin[1]) / res
+        c0 = int(np.clip(col, 0, w - 1))
+        r0 = int(np.clip(row, 0, h - 1))
+        if dist_map[r0, c0] >= margin_px:
+            continue
+        rr, cc = _nearest_margin_cell(row, col, dist_map, margin_px)
+        # Cell centre, so the clearance lookup lands back in this cell.
+        out[i, 0] = origin[0] + (cc + 0.5) * res
+        out[i, 1] = origin[1] + (h - 1 - (rr + 0.5)) * res
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Fast path: anchors → raceline
 # ---------------------------------------------------------------------------
@@ -132,6 +182,13 @@ def compute_from_anchors(map_name: str, anchors: List[List[float]],
                 "reason": "Need at least 4 anchor points for a closed loop"}
     pts = pts[:, :2]
 
+    ctx = None
+    try:
+        ctx = _load_map_ctx(map_name)
+        pts = _clamp_anchors(pts, ctx, p["margin"])
+    except (store.StoreError, RuntimeError, FileNotFoundError):
+        ctx = None
+
     try:
         tck, _ = splprep([pts[:, 0], pts[:, 1]],
                          s=max(0.0, p["smooth"]), per=True, k=3)
@@ -147,13 +204,12 @@ def compute_from_anchors(map_name: str, anchors: List[List[float]],
         world_pts, p["vmin"], p["vmax"], p["alat"],
         smooth_sigma=max(0.0, p["frenet_sigma"]))
 
-    try:
-        ctx = _load_map_ctx(map_name)
-        clearance = _clearance_m(world_pts, ctx)
-    except (store.StoreError, RuntimeError, FileNotFoundError):
-        clearance = None
-
-    return _payload(frenet, clearance, p)
+    clearance = _clearance_m(world_pts, ctx) if ctx is not None else None
+    out = _payload(frenet, clearance, p)
+    out["anchors"] = [
+        [round(float(x), 4), round(float(y), 4)] for x, y in pts
+    ]
+    return out
 
 
 def _payload(frenet: np.ndarray, clearance: Optional[np.ndarray],
@@ -302,6 +358,7 @@ class OptManager:
         self._reader: Optional[threading.Thread] = None
         self._map: Optional[str] = None
         self._params: Optional[Dict] = None
+        self._cancelled = threading.Event()   # one per run
         self.seq = 0
         self.events: List[Dict] = []   # ring of recent events (seq-stamped)
 
@@ -332,17 +389,21 @@ class OptManager:
             )
             self._map = map_name
             self._params = p
+            self._cancelled = threading.Event()
             self._proc.start()
             self._push({"type": "started", "map": map_name, "params": p})
-
-        self._reader = threading.Thread(target=self._drain, daemon=True)
-        self._reader.start()
+            self._reader = threading.Thread(
+                target=self._drain,
+                args=(self._proc, self._queue, self._cancelled),
+                daemon=True)
+            self._reader.start()
         return {"ok": True, "map": map_name, "params": p}
 
     def cancel(self) -> Dict:
         with self._lock:
             if self._proc is None or not self._proc.is_alive():
                 return {"ok": False, "reason": "No optimization running"}
+            self._cancelled.set()
             self._proc.terminate()
             self._push({"type": "cancelled"})
         return {"ok": True}
@@ -361,22 +422,30 @@ class OptManager:
     def events_since(self, seq: int) -> List[Dict]:
         return [e for e in self.events if e["seq"] > seq]
 
-    def _drain(self):
-        """Forward worker queue events; convert 'done' into raceline_data."""
-        proc, q = self._proc, self._queue
-        while True:
+    def _drain(self, proc, q, cancelled: threading.Event):
+        """
+        Forward one run's queue events; convert 'done' into raceline_data.
+
+        A cancelled run stays silent, and only clears `_proc` if a newer run
+        has not already replaced it.
+        """
+        terminal = False
+        while not cancelled.is_set():
             try:
                 msg = q.get(timeout=0.5)
             except Exception:
                 if proc is None or not proc.is_alive():
                     break
                 continue
+            if cancelled.is_set():
+                break
             if msg["type"] == "progress":
                 self._push({"type": "progress", **{
                     k: msg[k] for k in ("evals", "budget", "best_cost",
                                         "preview")}})
             elif msg["type"] == "error":
                 self._push({"type": "error", "reason": msg["reason"]})
+                terminal = True
                 break
             elif msg["type"] == "done":
                 frenet = np.asarray(msg["frenet"], dtype=float)
@@ -395,6 +464,11 @@ class OptManager:
                     "anchors": anchors,
                     "params": self._params,
                 })
+                terminal = True
                 break
+        if not terminal and not cancelled.is_set():
+            self._push({"type": "error",
+                        "reason": "Optimizer stopped unexpectedly"})
         with self._lock:
-            self._proc = None
+            if self._proc is proc:
+                self._proc = None
