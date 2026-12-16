@@ -4,7 +4,7 @@
 
 [Donkeycar](https://github.com/autorope/donkeycar) is an open-source Python framework for autonomous driving. This repo runs it on the Waveshare PiRacer Pro, a 1/10-scale kit built around a Raspberry Pi, as part of RoboRacer-mini: a lighter alternative to the ROS-based Lehigh E116 stack for teaching physical AI.
 
-The car uses Donkeycar's modularity to construct many parts and have them communicate with each other. The parts include: a Pi camera that captures frames, a controller (gamepad, web UI, or autopilot) produces steering and throttle, and a PCA9685 board on the PiRacer Pro carrier drives the servo and ESC over I2C. We implemented classical CV autopilots for line following and lane keeping on colored tape and lane paint.
+The car uses Donkeycar's modularity to construct many parts and have them communicate with each other. The parts include: a Pi camera that captures frames, a controller (gamepad, web UI, or autopilot) produces steering and throttle, and a PCA9685 board on the PiRacer Pro carrier drives the servo and ESC over I2C. We implemented classical CV autopilots for line following and lane keeping on colored tape and lane paint, and trained a neural network to copy a human driver (imitation learning).
 
 **Key videos:** [Line following](https://www.youtube.com/watch?v=U_DXo-ofhXc) · [Lane keeping](https://www.youtube.com/watch?v=HCT4SYDuZ0k)
 
@@ -35,6 +35,11 @@ The car uses Donkeycar's modularity to construct many parts and have them commun
     - [How it works](#how-it-works-1)
     - [Enabling lane keep](#enabling-lane-keep)
     - [Tuning and edge cases](#tuning-and-edge-cases)
+  - [Imitation Learning](#imitation-learning)
+    - [How it works](#how-it-works-2)
+    - [Running the trained model](#running-the-trained-model)
+    - [Training your own](#training-your-own)
+    - [Our model](#our-model)
   - [Evaluation for RoboRacer-mini](#evaluation-for-roboracer-mini)
     - [Pros](#pros)
     - [Cons](#cons)
@@ -108,7 +113,7 @@ All vehicle code lives under `waveshare-donkeycar/mycar/`. The stack is wired to
 
 - **Manual teleop**: USB gamepad via `manage.py --js`, the web portal (`LocalWebController` on port 8887), or the lightweight standalone script `teleop/teleop_local.py` (no full Donkeycar stack required).
 - **Classical CV**: `cv_parts/lane_keeper.py` and `cv_parts/line_follower.py` follow colored tape or lane lines using HSV thresholding and a PID controller. Enabled in `myconfig.py` with `USE_CV_AUTOPILOT = True`.
-- **Machine learning**: record driving sessions into tubs, then train with `train.py` and drive with `manage.py drive --model=models/mypilot.h5`.
+- **Imitation learning**: record driving sessions into tubs, then train with `train.py` and drive with `manage.py drive --model models/mypilot.h5`. See [Imitation Learning](#imitation-learning).
 
 **Configuration.** Base defaults are in `config.py`; car-specific overrides (camera rotation, CV tuning, lane colors) go in `myconfig.py`. PWM calibration can be verified with `teleop/test_pwm.py`.
 
@@ -294,6 +299,61 @@ Run the same way as line follow: `python manage.py drive`, then switch to autopi
 | `CV_PID_P`, `CV_PID_D` | Same PID gains as line follow |
 
 Lane keeper handles more realistic track layouts than single-line follow, but it needs both markers visible for best results. On sharp turns or when one line leaves the frame, it falls back to the single-line estimate and can drift if `LK_LANE_WIDTH` is wrong. The overlay color-codes left (yellow) and right (white) in the scan strip, which makes debugging much easier than line follow alone.
+
+---
+
+## Imitation Learning
+
+Line following and lane keeping use rules we wrote by hand. Imitation learning has no rules about lines or colors: a person drives the car, and a neural network learns to steer the way they did.
+
+### How it works
+
+1. **Record.** While someone drives, Donkeycar saves each camera frame with the steering and throttle at that moment. A folder of these recordings is called a tub.
+2. **Train.** `train.py` trains a small convolutional network to predict the steering and throttle from the frame alone. This is also called behavior cloning.
+3. **Drive.** `manage.py` feeds live frames to the network and uses its output to drive.
+
+The network is Donkeycar's `linear` model: five convolution layers, two dense layers, and one output each for steering and throttle. Its input is a 160×128 RGB image.
+
+### Running the trained model
+
+```bash
+cd ~/roboracer-club/waveshare-donkeycar/mycar
+python manage.py drive --model models/mypilot.tflite --type tflite_linear
+```
+
+Then pick the mode in the web UI. Start with `local_angle`, where the network steers and you control the throttle. `local` gives it both.
+
+Passing `--model` turns the CV autopilot off for that run, so you don't need to change `USE_CV_AUTOPILOT`.
+
+### Training your own
+
+1. Start `python manage.py drive` and drive clean laps by hand. With `AUTO_RECORD_ON_THROTTLE = True`, recording runs whenever the throttle isn't zero.
+2. Delete bad stretches, such as crashes, or the network will learn them too.
+3. Train, ideally on a laptop or desktop because the Pi is slow:
+
+   ```bash
+   python train.py --tubs data/ --model models/mypilot.h5
+   ```
+
+4. Copy the model to the car's `models/` folder and drive with `--model models/mypilot.h5`.
+
+Keep `CAMERA_ROTATE_180`, `IMAGE_W` and `IMAGE_H` the same for recording, training and driving.
+
+### Our model
+
+`models/mypilot.tflite`, trained on 5 December 2026:
+
+| | |
+| --- | --- |
+| Data | 2,540 frames of manual driving, 80% for training and 20% for validation |
+| Training | 17 epochs |
+| Best validation loss | 0.016 |
+
+<img src="pictures/imitation%20learning%20loss.png" alt="Training and validation loss falling over 17 epochs" width="480">
+
+*Training and validation loss*
+
+The frames came from a single recording session, so expect it to work best on a similar track, in similar light. It hasn't yet been compared with line following or lane keeping on the same track.
 
 ---
 
