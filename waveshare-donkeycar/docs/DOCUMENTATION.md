@@ -81,13 +81,13 @@ The PCA9685 channel map used in this project:
 | 0 | Steering servo |
 | 1 | ESC (throttle) |
 
-PWM values are calibrated per car in `config.py` and the standalone teleop scripts under `donkeycar/mycar/teleop/`.
+PWM values are calibrated per car in `config.py` and the standalone teleop scripts under `waveshare-donkeycar/mycar/teleop/`.
 
 ---
 
 ## Implementation on the Car
 
-All vehicle code lives under `donkeycar/mycar/`. The stack is wired together in `manage.py` using Donkeycar's `Vehicle` loop.
+All vehicle code lives under `waveshare-donkeycar/mycar/`. The stack is wired together in `manage.py` using Donkeycar's `Vehicle` loop.
 
 ### Software pipeline
 
@@ -112,7 +112,7 @@ All vehicle code lives under `donkeycar/mycar/`. The stack is wired together in 
 
 **Configuration.** Base defaults are in `config.py`; car-specific overrides (camera rotation, CV tuning, lane colors) go in `myconfig.py`. PWM calibration can be verified with `teleop/test_pwm.py`.
 
-**Simulator.** `donkeycar/mysim/` mirrors the car config for Donkey Gym, so the same `manage.py drive` workflow can target a virtual track on a laptop.
+**Simulator.** `waveshare-donkeycar/mysim/` mirrors the car config for Donkey Gym, so the same `manage.py drive` workflow can target a virtual track on a laptop.
 
 ---
 
@@ -157,7 +157,7 @@ Each car's servo and ESC respond to slightly different pulse widths. PWM must be
 **Step 1: Verify I2C and run the sweep test**
 
 ```bash
-cd ~/roboracer-mini/donkeycar/mycar/teleop
+cd ~/roboracer-club/waveshare-donkeycar/mycar/teleop
 python3 test_pwm.py
 ```
 
@@ -219,7 +219,7 @@ CV_CONTROLLER_CLASS = "LineFollower"
 Run with the web UI or gamepad for e-stop and PID tuning:
 
 ```bash
-cd ~/roboracer-mini/donkeycar/mycar
+cd ~/roboracer-club/waveshare-donkeycar/mycar
 python manage.py drive
 ```
 

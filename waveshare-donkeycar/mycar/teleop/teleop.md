@@ -15,7 +15,7 @@ signals to the PCA9685 board at 50Hz. No network, no ROS, no laptop needed.
 USB Gamepad (/dev/input/js0)
         |
         v
-donkeycar/mycar/teleop/teleop_local.py
+waveshare-donkeycar/mycar/teleop/teleop_local.py
         |
         | I2C address 0x40
         v
@@ -100,7 +100,7 @@ the ESC does not respond. The script skips over these automatically.
 
 ### Step 1 — Verify hardware (wheels off ground)
 ```bash
-cd ~/roboracer-mini/donkeycar/mycar/teleop
+cd ~/roboracer-club/waveshare-donkeycar/mycar/teleop
 python3 test_pwm.py
 ```
 The steering servo should sweep left and right. The wheels should spin briefly
