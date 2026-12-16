@@ -4,7 +4,7 @@
 
 1. Branch from `main`, for example `rl-racer/new-reward` or `neoracer/faster-corners`.
 2. Keep each PR to one project, and small enough to review in one sitting.
-3. Get one approval, then merge.
+3. Check that it runs, then merge.
 
 Experiments can stay on a branch for as long as you like. They don't need to reach `main`.
 
