@@ -37,10 +37,3 @@ Driving data and trained models are not in Git.
 | [mycar/teleop/](mycar/teleop/teleop.md) | Driving with a gamepad, and motor tests |
 | [mysim/](mysim/) | The same setup for the Donkey simulator |
 | [docs/](docs/DOCUMENTATION.md) | Hardware setup, how each driver works, tuning |
-
-## Built by
-
-- **Keshav Mohta**: car setup, line following, lane keeping, documentation
-- **[@MLN-MNJ](https://github.com/MLN-MNJ)**: gamepad driving and motor tests
-
-Missing or wrong? Please fix this list in a PR.
