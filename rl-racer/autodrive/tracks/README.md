@@ -10,7 +10,7 @@ Coordinates are in the simulator's world frame, in metres. `s = 0` is near the s
 | `icra/icra_map.png`, `icra/icra_map.yaml` | Reference | Occupancy map (0.05 m per pixel) and its origin |
 | `icra/icra_view.png` | Reference | Picture of the track |
 | `cdc_tf_2025/cdc_tf_2025_centerline.csv` | Track `cdc_tf_2025` (the `2025-cdc-tf` build) | Centre line recorded 2026-12-10 with `rl/record_centerline.py`: `x_m, y_m, w_tr_right_m, w_tr_left_m`. 50.3 m. The widths are rough (nearest wall from the LIDAR) |
-| `bridge_2026/…` | Track `bridge_2026` (the `2026-iros` "Bridge" build) | Centre line recorded 2026-12-14 with a `--route` (the gap driver crashed at the four V corners), 45.3 m. Same set of files as CDC-TF below |
+| `iros_2026/…` | Track `iros_2026` (the `2026-iros` build) | Centre line recorded 2026-12-14 with a `--route` (the gap driver crashed at the four V corners), 45.3 m. Same set of files as CDC-TF below |
 | `icra_2025/…` | Track `icra_2025` (the `2025-icra` build) | Centre line recorded 2026-12-14 by the gap driver (5 crashes, cut out) and centred on the LIDAR wall map, 58.3 m. Not the same track as `icra`, though the same length |
 | `cdc_2024/…` | Nothing yet | A failed attempt: the gap driver got stuck in a wedge in the unexplored south-west part, and this build's LIDAR smears the walls. Only the map and drive log |
 | `centerlines_overview.png` | Reference | The five centre lines side by side |
@@ -62,7 +62,7 @@ crashes, laps counted at the line, and random starts working (hairpins at s = 19
 The format is a CSV with a `# x_m,y_m` header line, in world coordinates. The points should run in
 the driving direction and form a closed loop. Spacing of about 0.1 m works well.
 
-The ICRA race line comes within 0.12 m of the wall on the far-left straight, and 41 of its points
+The ICRA 2026 race line comes within 0.12 m of the wall on the far-left straight, and 41 of its points
 are closer than 0.25 m.
 
 ## Simulator builds (multi-track training)
@@ -70,7 +70,7 @@ are closer than 0.25 m.
 Each AutoDRIVE build contains one track. These come from the official releases of
 [AutoDRIVE-RoboRacer-Sim-Racing](https://github.com/AutoDRIVE-Ecosystem/AutoDRIVE-RoboRacer-Sim-Racing/releases)
 and [AutoDRIVE-F1TENTH-Sim-Racing](https://github.com/AutoDRIVE-Ecosystem/AutoDRIVE-F1TENTH-Sim-Racing/releases)
-(`autodrive_simulator_compete_windows.zip` unless noted). `2026-iros` (`bridge_2026`), `2026-icra` (`icra`), `2025-icra`
+(`autodrive_simulator_compete_windows.zip` unless noted). `2026-iros` (`iros_2026`), `2026-icra` (`icra`), `2025-icra`
 (`icra_2025`), `2025-cdc-tf` (`cdc_tf_2025`) and the practice build (`practice`) have centre lines here,
 all checked by driving two laps along them with no crashes; `2024-cdc` trains with track `none`, where
 progress is the forward distance. List them in
@@ -78,11 +78,11 @@ progress is the forward distance. List them in
 
 | Release | Spawn (x, y) | Reset | Notes |
 | --- | --- | --- | --- |
-| `2026-iros` | (0.80, 3.16) | yes | The "Bridge" / Oct 24 build. Model `ppo_20261107_182816` was trained here |
+| `2026-iros` | (0.80, 3.16) | yes | The Oct 24 build. Model `ppo_20261107_182816` was trained here |
 | `2026-icra` | (0.80, 3.16) | yes | Track `icra` |
 | `2026-icra` practice | (0.80, 3.16) | yes | `autodrive_simulator_practice_windows.zip`; the same file as the `2026-iros` practice build |
 | `2025-icra` | (0.74, 3.16) | yes | |
-| `2025-cdc-tf` | (0.75, 7.66) | yes | Similar to the Bridge track near the spawn. Model 182816 got stuck at 28.7 m here without a collision being counted |
+| `2025-cdc-tf` | (0.75, 7.66) | yes | Similar to the IROS 2026 track near the spawn. Model 182816 got stuck at 28.7 m here without a collision being counted |
 | `2024-cdc` | (0.74, 2.84) | yes | Sends LIDAR as plain text |
 | `2024-iros` | (0.74, 3.16) | **no** | Its reset does nothing, so it can't be used for training |
 
