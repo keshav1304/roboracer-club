@@ -78,7 +78,7 @@ The end to end policy to use. It continues `rl_policy_v2_refit_s0_12M` with two 
 | | |
 |---|---|
 | Training | refit 12M, then `--cfg '{"focus_track": "icra", "focus_share": 0.5, "power_lat": 8.0}'` to 19M (seed 1), then `--cfg '{"focus_track": "icra", "focus_share": 0.5, "power_lat": 8.0, "wall_margin": 0.08}'` to 27M (seed 1). Each stage 8M steps on a Mac (`--device mps`, 8 workers), about 1 h for two seeds |
-| Gates | ICRA clean on both models, 11.19 s. Randomised physics 4/20 crashed with timing off and 1/20 with timing on. Delay tolerance 90 ms. Unseen tracks 10/10. `margin_gate.py` 0/2 nominal, 1/10 randomised |
+| Gates | ICRA clean on both models, 11.19 s. Randomised physics 4/20 crashed with timing off and 1/20 with timing on. Delay tolerance 90 ms (one run per delay; rerun 2026-12-16 with 10 seeds each: 10/10 clean up to 80 ms, 7/10 at 90 ms). Unseen tracks 10/10. `margin_gate.py` 0/2 nominal, 1/10 randomised |
 | In AutoDRIVE (Rubi's Mac, 2026-11-02) | 31 of 31 laps clean in six runs, 0 wall contacts, 0 to 3 late steps per run. Closest the car's outline came to a wall 0.07 m, 99 % of the time more than 0.14 m (P5 and pure pursuit 0.15 m) |
 
 The 10-lap test ran all three drivers in the same session without screen recording.

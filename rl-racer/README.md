@@ -56,4 +56,5 @@ python train_v2/evaluate.py policies/rl_policy_v2_margin_s1_27M.npz
   itself with `/lap_time`. Both are restricted during official races. See
   [iros-2026-topic-rules.md](../roboracer-sim-competitions/iros-2026-topic-rules.md).
 - The AutoDRIVE results cover one track. The policy also drove 10 of 10 unseen tracks, but only in the gym.
-- The newest model in `autodrive/` has no recorded results yet.
+- The newest model in `autodrive/` is slow and not reliable yet: on Bridge it finished 10 clean laps in 2 of 5
+  attempts, at 20.1 s a lap. See [autodrive/README.md](autodrive/README.md#newest-model).

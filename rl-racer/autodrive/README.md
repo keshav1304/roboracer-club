@@ -19,6 +19,32 @@ Pass the model to continue from, e.g. `& 'C:\Program Files\Git\bin\bash.exe' scr
 Stop with `docker stop -t 60 autodrive-ppo-job` (saves `final.zip`), then close the simulators.
 
 
+## Newest model
+
+`ppo_20261215_183014`, from stage 2. Tested on 2026-12-16 on the IROS 2026 Bridge build, one of the tracks in its
+training script, with an attempt ending at a crash or after 10 laps:
+
+| Attempt | Clean laps | Average flying lap | Ended by |
+| --- | --- | --- | --- |
+| 1 | 1 | not timed | Crash |
+| 2 | 4 | 20.1 s | Crash |
+| 3 | 0 | none | Crash |
+| 4 | 10 | 20.1 s | Lap limit |
+| 5 | 10 | 20.1 s | Lap limit |
+
+It is slow because training capped the throttle at 0.10, about 2.5 m/s. The other tracks have not been tested.
+
+This test ran on a Mac without Docker or a GPU, with the simulator started by hand:
+
+```bash
+PYTHONPATH=rl python rl/eval_ppo.py --model models/ppo_20261215_183014/final.zip \
+    --device cpu --track none --throttle-range 0.03 0.10 --episodes 5 --laps 10
+```
+
+Keep `--throttle-range 0.03 0.10`. Without it the throttle is scaled wrongly for this model. The Python packages are
+in [docker/Dockerfile](docker/Dockerfile).
+
+
 ## Three Models
 
 These are earlier models and are not in this folder. Models 2 and 3 are on the `rl-pod-env` branch, in
