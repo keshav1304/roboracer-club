@@ -1,5 +1,0 @@
-gymnasium==0.29.1
-stable-baselines3==2.3.2
-tensorboard==2.17.1
-tqdm
-rich
