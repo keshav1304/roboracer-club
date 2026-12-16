@@ -99,6 +99,13 @@ export default function RobotStatus({ telemetry, metrics }: Props) {
           ),
       };
     })(),
+    kp_active: (() => {
+      const kp = num(debug, "kp_active");
+      return {
+        label: "Active Kp",
+        node: <span className="v">{kp == null ? "—" : kp.toFixed(2)}</span>,
+      };
+    })(),
     p_term: {
       label: "P term",
       node: pidBar(num(debug, "p_term")),

@@ -125,6 +125,7 @@ DEBUG_LAYOUTS = {
     "wall_follow": (
         "ray_a", "ray_b", "alpha", "car_dist", "car_dist_future", "error",
         "p_term", "i_term", "d_term", "desired_dist", "theta_rad", "lookahead",
+        "kp_active",
     ),
     "follow_gap": (
         "best_point_angle", "best_point_range", "closest_range",
@@ -149,6 +150,8 @@ ALGORITHMS = {
         "params": {
             "kp", "kd", "ki", "desired_dist", "lookahead",
             "throttle", "max_steering_rad", "theta_deg",
+            "min_throttle", "steer_slowdown", "brake_dist",
+            "kp_fast", "speed_slow", "speed_fast",
         },
     },
     "follow_gap": {

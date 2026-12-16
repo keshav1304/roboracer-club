@@ -26,6 +26,7 @@ export type StatusMetric =
   | "i_term"
   | "d_term"
   | "car_dist"
+  | "kp_active"
   // follow the gap
   | "best_point_range"
   | "closest_range"
@@ -93,11 +94,38 @@ export const ALGORITHMS: AlgorithmSpec[] = [
       {
         name: "kp",
         label: "Kp (proportional)",
-        info: "How strongly steering corrects wall-distance error. Higher = snappier turns; too high causes oscillation.",
+        info: "How strongly steering corrects wall-distance error. Higher = snappier turns; too high causes oscillation. Used at low speed when Kp (fast) is on.",
         min: 0,
         max: 20,
         step: 0.1,
         default: 6.8,
+      },
+      {
+        name: "kp_fast",
+        label: "Kp (fast)",
+        info: "Kp used at or above Fast speed; blends from Kp between Slow and Fast speed. Usually lower than Kp to stop weaving at speed. 0 = off (Kp everywhere).",
+        min: 0,
+        max: 20,
+        step: 0.1,
+        default: 0,
+      },
+      {
+        name: "speed_slow",
+        label: "Slow speed (m/s)",
+        info: "At or below this measured speed the controller uses Kp. Read the Speed row in the status panel to pick it.",
+        min: 0,
+        max: 10,
+        step: 0.1,
+        default: 1.0,
+      },
+      {
+        name: "speed_fast",
+        label: "Fast speed (m/s)",
+        info: "At or above this measured speed the controller uses Kp (fast). Should be above Slow speed.",
+        min: 0,
+        max: 10,
+        step: 0.1,
+        default: 3.0,
       },
       {
         name: "kd",
@@ -138,17 +166,45 @@ export const ALGORITHMS: AlgorithmSpec[] = [
       {
         name: "throttle",
         label: "Throttle",
-        info: "Normalized drive command (−1…1). Higher = faster; keep low while tuning.",
+        info: "Top speed on straights (normalized 0…1). The car slows below this in corners and near walls; keep low while tuning.",
+        min: 0,
+        max: 1,
+        step: 0.01,
+        default: 0.05,
+      },
+      {
+        name: "min_throttle",
+        label: "Min throttle",
+        info: "Slowest the car is allowed to go in tight corners or near a wall ahead. Never exceeds Throttle.",
         min: 0,
         max: 0.5,
         step: 0.01,
-        default: 0.05,
+        default: 0.04,
+      },
+      {
+        name: "steer_slowdown",
+        label: "Corner slowdown",
+        info: "How much hard steering cuts speed. 0 = constant speed; 1 = full lock drops to Min throttle.",
+        min: 0,
+        max: 1,
+        step: 0.05,
+        default: 0.5,
+      },
+      {
+        name: "brake_dist",
+        label: "Brake distance (m)",
+        info: "Start slowing when a wall straight ahead is closer than this. Raise it at higher speeds; 0 = off.",
+        min: 0,
+        max: 5,
+        step: 0.1,
+        default: 2.0,
       },
     ],
     statusMetrics: [
       ...SHARED_STATUS.slice(0, 3),
       "wall_error",
       "car_dist",
+      "kp_active",
       "p_term",
       "i_term",
       "d_term",
