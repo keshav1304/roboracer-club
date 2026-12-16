@@ -17,15 +17,19 @@ ICRA 2026 track in the AutoDRIVE simulator, 10 laps each, all in one session on 
 Across six AutoDRIVE runs the end to end policy drove 31 of 31 laps clean.
 Details are in [gym/policies/README.md](gym/policies/README.md).
 
-## The two halves
+## How it fits together
 
-| Folder | What it does | Good for |
-|---|---|---|
-| [gym/](gym/) | Trains in a fast simulator fitted to AutoDRIVE's physics, then deploys to AutoDRIVE through ROS 2 | Training. The results above come from here |
-| [autodrive/](autodrive/) | Trains and tests inside AutoDRIVE itself, on several competition tracks | Testing on more tracks, and later refining policies |
+| Step | Folder | What happens | Status |
+|---|---|---|---|
+| 1. Train | [gym/](gym/) | Learn in a fast simulator fitted to AutoDRIVE's physics | Working. The results above come from here |
+| 2. Test | [autodrive/](autodrive/) | Drive every competition track in AutoDRIVE | Planned. So far the gym policy has only been tested on ICRA |
+| 3. Fine-tune | [autodrive/](autodrive/) | Keep training in several AutoDRIVE simulators at once | Planned |
 
-**They are not connected yet.** The two halves use different observations and controls, so a policy from
+**The two folders are not connected yet.** They use different observations and controls, so a policy from
 one does not run in the other. An adapter is the next step.
+
+[autodrive/](autodrive/) also trains policies from scratch today. Its best recorded model drives 7 to 8 laps
+per episode on the Bridge track.
 
 ## Try it
 
