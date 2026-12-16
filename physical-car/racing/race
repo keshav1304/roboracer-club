@@ -4,10 +4,11 @@
 #   race map [slam_toolbox|gmapping|cartographer]   SLAM; drive under RC
 #   race save <name>                                save the map being built
 #   race editor [--port 8090]                       raceline GUI in the browser
-#   race run <name> [--max-speed 0.36] [--min-speed 0.13] ...  AMCL + pure pursuit
+#   race run <name> [--max-speed 0.36] [--min-speed 0.16] ...  AMCL + pure pursuit
+#   race ftg [--max-speed 0.24] [--min-speed 0.12] ...   follow the gap (lidar only, no map)
 #   race foxglove                                   Foxglove bridge on :8765
 #   race list                                       maps and which have racelines
-#   race stop                                       kill SLAM/AMCL/pursuit, stop the car
+#   race stop                                       kill SLAM/AMCL/pursuit/ftg, stop the car
 #
 # See README.md next to this script.
 
@@ -125,19 +126,40 @@ case "$cmd" in
         fi
         echo "AMCL active; waiting for /initialpose."
         echo
-        echo "  1. Foxglove (ws://<car-ip>:8765): fixed frame 'map', show /map, /scan, /pursuit/path, /pursuit/markers"
+        echo "  1. Foxglove (ws://<car-ip>:8765): fixed frame 'map', show /map, /scan, /pursuit/path, /pursuit/markers, /avoid/markers"
         echo "  2. Publish the car's pose with the 2D pose estimate tool on /initialpose; check /scan lines up with walls"
         echo "  3. Flip SWB down to let it drive. Flip up or Ctrl-C to stop."
         wait "$PP"
         ;;
 
+    ftg|gap)
+        ros_env
+        if ! systemctl is-active --quiet neoracer-teleop; then
+            echo "race ftg: neoracer-teleop is not running (it provides /scan and the /drive mux)." >&2
+            echo "  start it: racecar service start teleop" >&2
+            exit 1
+        fi
+        # Only one controller may publish /drive.
+        if pgrep -f "[r]acing/pure_pursuit.py" >/dev/null; then
+            echo "Stopping pure pursuit (it also publishes /drive)."
+            pkill -INT -f "[r]acing/pure_pursuit.py" || true
+            sleep 1
+        fi
+        echo "Follow the gap: lidar only, no map or localization needed."
+        echo "  Foxglove (ws://<car-ip>:8765): fixed frame 'base_footprint', show /scan and /ftg/markers"
+        echo "  Flip SWB down to let it drive. Flip up or Ctrl-C to stop."
+        echo "  All options: python3 $RACING_DIR/follow_the_gap.py -h"
+        exec python3 "$RACING_DIR/follow_the_gap.py" "$@"
+        ;;
+
     stop)
         pkill -INT -f "[r]acing/pure_pursuit.py" 2>/dev/null || true
+        pkill -INT -f "[r]acing/follow_the_gap.py" 2>/dev/null || true
         pkill -f "[n]av2_amcl/amcl" 2>/dev/null || true
         stop_slam
         ros_env
         ros2 topic pub --once /drive ackermann_msgs/msg/AckermannDriveStamped "{drive: {speed: 0.0, steering_angle: 0.0}}" >/dev/null 2>&1 || true
-        echo "Stopped SLAM, AMCL and pure pursuit; sent a zero /drive."
+        echo "Stopped SLAM, AMCL, pure pursuit and follow the gap; sent a zero /drive."
         ;;
 
     foxglove)
@@ -165,7 +187,7 @@ case "$cmd" in
         ;;
 
     help|-h|--help|*)
-        sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
         [[ "$cmd" =~ ^(help|-h|--help)$ ]] || exit 2
         ;;
 esac
