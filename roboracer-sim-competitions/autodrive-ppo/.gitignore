@@ -1,0 +1,21 @@
+# Personal settings (simulator paths)
+launch.local.bash
+
+# Training output. Only the final models listed in models/README.md are committed.
+models/**
+!models/ppo_20261215_183014
+!models/ppo_20261215_183014/final.zip
+runs/
+logs/
+archive/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
