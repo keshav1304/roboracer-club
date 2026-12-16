@@ -1,4 +1,8 @@
-DONKEY_SIM_PATH = "/Users/thoughtworks/Downloads/DonkeySimMac/donkey_sim.app/Contents/MacOS/donkey_sim"
+import os
+
+# Path to the Donkey simulator app. Set it in your shell: export DONKEY_SIM_PATH=/path/to/donkey_sim
+# "remote" connects to a simulator you started yourself.
+DONKEY_SIM_PATH = os.environ.get("DONKEY_SIM_PATH", "remote")
 DONKEY_GYM_ENV_NAME = "donkey-generated-track-v0"
 DONKEY_GYM = True
 
