@@ -274,6 +274,10 @@ class AutoDriveEnv(gym.Env):
             self._last_lidar = decode_lidar(f.lidar_b64)
         return build_observation(self._last_lidar, f.speed, f.steering)   # V1 Steering is in radians
 
+    def _commands(self, action) -> tuple[float, float]:
+        """(throttle_command, steering_command) for a policy action. GymPolicyEnv replaces this."""
+        return action_to_autodrive(action, *self.throttle_range())
+
     def _require_connection(self) -> None:
         if not self.bridge.wait_connected(self.CONNECT_TIMEOUT_S):
             raise TimeoutError(f'no simulator connected on port {self.port} after {self.CONNECT_TIMEOUT_S:.0f} s')
@@ -356,7 +360,7 @@ class AutoDriveEnv(gym.Env):
     def step(self, action):
         action = np.clip(np.asarray(action, np.float32).reshape(2), -1.0, 1.0)
         throttle_lo, throttle_hi = self.throttle_range()
-        throttle_cmd, steering_cmd = action_to_autodrive(action, throttle_lo, throttle_hi)
+        throttle_cmd, steering_cmd = self._commands(action)
         if not self.allow_reverse and throttle_cmd < 0.0:
             f_now = self.bridge.latest()
             if f_now is None or f_now.speed < NO_REVERSE_MIN_SPEED:
@@ -370,7 +374,7 @@ class AutoDriveEnv(gym.Env):
         self.next_step_t = max(self.next_step_t + dt, now + 0.5 * dt)
         f = self.bridge.wait_sim_clock(self.next_step_t, self.STEP_TIMEOUT_S)
         if f is None:                      # simulator crashed or was closed: end the episode cleanly
-            obs = np.zeros(OBS_DIM, np.float32)
+            obs = np.zeros(self.observation_space.shape, np.float32)
             return obs, 0.0, False, True, {'sim_stalled': True, 'collision': False, 'stalled': False,
                                            'wrong_way': False, 'off_line': False, 'track': self.track_name, 'laps': self.laps, 'crashes': self.crashes,
                                            'end_reason': 'other', 'lap_times': list(self.lap_times)}
