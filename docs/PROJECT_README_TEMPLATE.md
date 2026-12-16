@@ -19,7 +19,3 @@ The main parts, and what each folder is for.
 ## Known limits
 
 What doesn't work yet, and what hasn't been tested.
-
-## Built by
-
-- **Name**: what they did. Include testing, design and filming.

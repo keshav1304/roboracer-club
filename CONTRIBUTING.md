@@ -13,11 +13,12 @@ Experiments can stay on a branch for as long as you like. They don't need to rea
 - It runs from a fresh clone by following its README.
 - The README shows a result: a lap time, a video or a comparison.
 - It has no personal paths, passwords, raw data or training checkpoints. This repo is public.
-- The README has a "Built by" section.
 
 New project? Start from [docs/PROJECT_README_TEMPLATE.md](docs/PROJECT_README_TEMPLATE.md).
 
 ## Keeping credit
+
+Credit comes from the Git history, so people's own commits need to reach `main`.
 
 **Merge PRs that contain other people's commits with "Create a merge commit".** "Squash and merge" turns
 everyone's commits into one, and "Rebase and merge" rewrites them.
@@ -28,4 +29,3 @@ everyone's commits into one, and "Rebase and merge" rewrites them.
   email on their GitHub account.
 - Check that your own commits link to your profile: `git config user.email` should be an email on your
   GitHub account.
-- Testing, design, filming and ideas don't show up in commits. Put them under "Built by".
