@@ -4,3 +4,6 @@ __pycache__/
 *.log
 .vercel
 *autodrive_simulator*
+
+# Applicant data. This repo is public, so never commit it.
+technical-challenge/
