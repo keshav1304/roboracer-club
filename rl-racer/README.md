@@ -53,9 +53,6 @@ python train_v2/evaluate.py policies/rl_policy_v2_margin_s1_27M.npz
 
 ## Known limits
 
-- **Not legal in a competition yet.** The policy reads speed and heading from `/odom`, and the node times
-  itself with `/lap_time`. Both are restricted during official races. See
-  [iros-2026-topic-rules.md](../roboracer-sim-competitions/iros-2026-topic-rules.md).
 - The AutoDRIVE results cover one track, and the policy trained on it. It also drove 10 of 10 unseen generated
   tracks, but only in the gym.
 - The newest model in `autodrive/` is slow and not reliable yet: on one of its training tracks it finished

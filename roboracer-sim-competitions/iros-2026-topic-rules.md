@@ -76,18 +76,3 @@ Our local `autodrive_bridge.py` still publishes it. That message is built from I
 Do not seed AMCL, drive pure pursuit, or estimate speed from `/odom` or `/ips` in the submission image.
 
 Legal substitutes for motion: `left_encoder` / `right_encoder` and `/imu` (gyro / accel). Legal substitute for pose: LiDAR (+ camera) against a map you built yourself.
-
-## What this stack currently uses (for audit)
-
-This is the **old AMCL + odom** stack (encoder/gyro wheel-odom was reverted). Official `/odom` and `world`→`roboracer_1` TF are **restricted** at race time; they are used here because they make AMCL accurate.
-
-| Use | Topic | Legal? |
-|-----|-------|--------|
-| AMCL scans | `/autodrive/roboracer_1/lidar` (`lidar`) | Yes |
-| AMCL motion TF | `/tf` `world`→`roboracer_1` (same pose as `/odom`) | Restricted |
-| AMCL `/initialpose` seed | `/autodrive/roboracer_1/odom` via `map_to_world` | Restricted |
-| PP pose | `/amcl_pose` | Yes (filter output) |
-| PP speed | `/autodrive/roboracer_1/odom` twist | Restricted |
-| MPC pose | `/amcl_pose` | Yes (filter output) |
-| MPC speed | `/autodrive/roboracer_1/odom` twist | Restricted |
-| Drive commands | `throttle_command`, `steering_command` | Yes |
