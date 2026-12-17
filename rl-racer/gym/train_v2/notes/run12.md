@@ -32,7 +32,8 @@ second: the weight average.
 
 - **Dead ends work.** Every dead seed beats every base seed on the dead-end tracks (47 to 61 % against 27 to 34 %),
   with no loss elsewhere. It's the first version to get through the ICRA 2026 hairpin in the gym: seed 0's weight
-  average finishes all 12 attempts in reverse and mirrored and 0 of 3 as raced. Seeds 1 and 2 mostly still crash there.
+  average finishes 9 of the 12: every mirrored or reversed attempt, none of the 3 as raced. Seeds 1 and 2 mostly still
+  crash there.
 - **They cost speed:** laps about 4 to 5 % slower, about 0.3 s on IROS 2026.
 - **The higher time penalty buys a little speed** (1 to 1.5 % faster laps) at similar reliability, and doesn't help
   with dead ends.
