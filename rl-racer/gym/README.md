@@ -32,10 +32,11 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | [env/](env/) | Rubi | `race_env.py`, the gym env with AutoDRIVE's physics, its tests, and `validate_vs_autodrive.py`, which checks the gym against real AutoDRIVE runs. Track files are in `env/tracks/` |
 | [train/](train/) | Nathaniel | `train.py`, `evaluate.py` and `export_policy.py` from the runs behind P5, as a starting point |
 | [deploy/](deploy/) | Rishabh | the P5 policy file and the ROS 2 node that ran it in AutoDRIVE, with the pitfalls we hit |
-| [policies/](policies/) | | other trained policies. The end to end env_v2 policies (use `rl_policy_v2_margin_s1_27M`, 10/10 clean in AutoDRIVE), R (end to end, old env, crashes on today's) and E2E_mu (end to end on Rishabh's env, not yet run in AutoDRIVE) |
+| [policies/](policies/) | | other trained policies. The end to end env_v2 policies (`rl_policy_v2_margin_s1_27M` is 10/10 clean on ICRA 2026 in AutoDRIVE, `rl_policy_run11_s0_ema` drives the most unseen tracks), R (end to end, old env, crashes on today's) and E2E_mu (end to end on Rishabh's env, not yet run in AutoDRIVE) |
 | [media/](media/) | | replay of the AutoDRIVE runs and training curves |
-| [env_v2/](env_v2/) | Rubi | the end to end env. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, on 200 generated tracks. Start with its README |
-| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export |
+| [env_v2/](env_v2/) | Rubi | the end to end env. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. Start with its README |
+| [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
+| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `notes/` says what each run changed and why |
 | [runpod/](runpod/) | | Dockerfile and launch script for training env_v2 on a RunPod CPU pod |
 | [deploy/rl_deploy_node_v2.py](deploy/rl_deploy_node_v2.py), [deploy/probe/](deploy/probe/) | | the node for env_v2 policies, and short AutoDRIVE tests that measure what env_v2 still guesses |
 

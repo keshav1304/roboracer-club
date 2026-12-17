@@ -13,6 +13,7 @@ plus the club's AutoDRIVE logs summarised in ../env/AUTODRIVE_PHYSICS.md.
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 
@@ -158,31 +159,97 @@ def preprocess_scan_min(ranges) -> np.ndarray:
 SCAN_POOLS = ('mean', 'meanmin')
 
 
-def obs_dim(pool: str = 'mean') -> int:
-    return OBS_DIM + (LIDAR_BINS if pool == 'meanmin' else 0)
+# Short memory (obs v4, optional). One scan cannot tell a dead end from a hairpin once the opening is behind the car,
+# so the observation can also carry the closest returns from a few moments ago. Each comes with where the car stood
+# then, seen from where it is now, so the policy can place the old walls around itself.
+MEMORY_BINS = LIDAR_BINS // 2            # 54 directions, 5 degrees each
+MEMORY_OFFSETS = (5, 10, 20, 40)         # control steps back: 0.25, 0.5, 1 and 2 s. The wrong turns into dead ends
+                                         # happen 1.5 to 3 s before the hit (train_v2/notes/run7.md)
+MEMORY_DIST_NORM = 16.0                  # m, top speed for 2 s
 
 
-def pool_of_dim(n: int) -> str:
-    return {OBS_DIM: 'mean', OBS_DIM + LIDAR_BINS: 'meanmin'}[int(n)]
+class ScanMemory:
+    """The past part of the observation. Used as is by the gym and the AutoDRIVE env; the deploy node has a copy."""
+
+    def __init__(self, offsets=()):
+        self.offsets = tuple(int(k) for k in offsets)
+        if any(k < 1 for k in self.offsets):
+            raise ValueError(f'memory offsets are control steps back, 1 or more; got {self.offsets}')
+        self.past = deque(maxlen=max(self.offsets, default=0) + 1)
+
+    def reset(self):
+        self.past.clear()
+
+    def update(self, ranges, x: float, y: float, yaw: float, speed: float) -> np.ndarray:
+        """Store the current scan and pose, return the past ones. Until enough steps have passed, the oldest one
+        stands in. A jump the car cannot have driven (AutoDRIVE moves it after a wall hit) starts the memory again."""
+        if not self.offsets:
+            return np.zeros(0, np.float32)
+        if self.past and math.hypot(x - self.past[-1][1], y - self.past[-1][2]) > 0.5 + 0.25 * abs(speed):
+            self.past.clear()
+        self.past.append((preprocess_scan_min(ranges).reshape(MEMORY_BINS, 2).min(1), x, y, yaw))
+        c, s, out = math.cos(yaw), math.sin(yaw), []
+        for k in self.offsets:
+            scan, px, py, pyaw = self.past[max(0, len(self.past) - 1 - k)]
+            dx, dy, turn = px - x, py - y, pyaw - yaw
+            out += [scan, np.clip([(c * dx + s * dy) / MEMORY_DIST_NORM, (-s * dx + c * dy) / MEMORY_DIST_NORM,
+                                   math.atan2(math.sin(turn), math.cos(turn)) / math.pi], -1.0, 1.0)]
+        return np.concatenate(out).astype(np.float32)
+
+
+def obs_dim(scan_pool: str = 'mean', memory=()) -> int:
+    return OBS_DIM + (LIDAR_BINS if scan_pool == 'meanmin' else 0) + len(memory) * (MEMORY_BINS + 3)
+
+
+def obs_low(scan_pool: str = 'mean', memory=()) -> np.ndarray:
+    """Lowest value of every observation entry (the highest is always 1): 0 for scans and speed, -1 for the rest."""
+    n_scan = obs_dim(scan_pool) - 6
+    return np.concatenate([np.zeros(n_scan + 1), -np.ones(5)]
+                          + [np.r_[np.zeros(MEMORY_BINS), -np.ones(3)] for _ in memory]).astype(np.float32)
+
+
+def scan_entries(scan_pool: str = 'mean', memory=()) -> np.ndarray:
+    """True for the observation entries that are LiDAR distances."""
+    return np.concatenate([np.ones(obs_dim(scan_pool) - 6, bool), np.zeros(6, bool)]
+                          + [np.r_[np.ones(MEMORY_BINS, bool), np.zeros(3, bool)] for _ in memory])
+
+
+def obs_spec(policy) -> dict:
+    """What a policy expects to see, as make_env arguments. policy: a stable-baselines3 model or an exported file's
+    dict. Policies from before the memory say nothing about it, so their size decides."""
+    if isinstance(policy, dict):
+        n, pool, memory = policy['w1'].shape[1], policy.get('scan_pool'), policy.get('memory_offsets', ())
+        spec = None if pool is None else {'scan_pool': str(pool), 'memory': tuple(int(k) for k in memory)}
+    else:
+        n, spec = policy.observation_space.shape[0], getattr(policy, 'obs_spec', None)
+    if spec is None:
+        spec = {'scan_pool': {OBS_DIM: 'mean', OBS_DIM + LIDAR_BINS: 'meanmin'}[int(n)], 'memory': ()}
+    if obs_dim(**spec) != n:
+        raise ValueError(f'policy takes {n} numbers, its description {spec} gives '
+                         f'{obs_dim(**spec)}')
+    return spec
 
 
 def build_observation(ranges, speed: float, last_steer: float, last_thr_action: float,
-                      yaw_rate: float, speed_hist, pool: str = 'mean') -> np.ndarray:
+                      yaw_rate: float, speed_hist, pool: str = 'mean', memory=None) -> np.ndarray:
     """The v2 observation. speed_hist = (v_now, v_prev, v_prev2), all from odometry, one control step apart.
     yaw_rate is the heading change over the last control step divided by its length (not /odom twist,
-    so the deploy node can build the same number from poses)."""
+    so the deploy node can build the same number from poses). memory = ScanMemory.update()'s result, if used."""
     v0, v1, v2 = speed_hist
     acc_now = (v0 - v1) / DT_CONTROL / ACCEL_NORM
     acc_prev = (v1 - v2) / DT_CONTROL / ACCEL_NORM
     tail = [np.clip(speed / SPEED_NORM, 0.0, 1.0), np.clip(last_steer, -1, 1), np.clip(last_thr_action, -1, 1),
             np.clip(yaw_rate / YAW_RATE_NORM, -1, 1), np.clip(acc_now, -1, 1), np.clip(acc_prev, -1, 1)]
     scan = [preprocess_scan(ranges)] + ([preprocess_scan_min(ranges)] if pool == 'meanmin' else [])
-    return np.concatenate(scan + [np.asarray(tail, np.float32)]).astype(np.float32)
+    past = [] if memory is None else [memory]
+    return np.concatenate(scan + [np.asarray(tail, np.float32)] + past).astype(np.float32)
 
 
-def metadata(pool: str = 'mean') -> dict:
+def metadata(scan_pool: str = 'mean', memory=()) -> dict:
     """Everything the deploy node needs, written into the exported .npz."""
-    return dict(obs_version=OBS_VERSION if pool == 'mean' else 3, scan_pool=pool, wheelbase=WHEELBASE, max_steer=MAX_STEER, max_throttle=MAX_THROTTLE,
+    version = 4 if memory else OBS_VERSION if scan_pool == 'mean' else 3
+    past = dict(memory_offsets=np.array(memory, int), memory_dist_norm=MEMORY_DIST_NORM) if memory else {}
+    return dict(**past, obs_version=version, scan_pool=scan_pool, wheelbase=WHEELBASE, max_steer=MAX_STEER, max_throttle=MAX_THROTTLE,
                 brake_zone=BRAKE_ZONE, min_drive_throttle=MIN_DRIVE_THROTTLE, control_hz=CONTROL_HZ,
                 lidar_bins=LIDAR_BINS, max_range=MAX_RANGE, speed_norm=SPEED_NORM, yaw_rate_norm=YAW_RATE_NORM,
                 accel_norm=ACCEL_NORM, env_speeds=ENV_SPEEDS, env_wheel=ENV_WHEEL)

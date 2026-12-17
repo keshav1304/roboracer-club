@@ -3,18 +3,18 @@
 twin + empirical nominal 3 laps, 10 randomised twin episodes x 3 laps. Run from rl-racer/gym:  python3 margin_gate.py CKPT.zip"""
 import os, sys
 import numpy as np
-sys.path.insert(0, 'env_v2')
+sys.path[:0] = ['env_v2', 'train_v2']
 import vehicle as V
 from race_env_v2 import make_env
-from stable_baselines3 import PPO
+from policy import load_policy
 ck = sys.argv[1]
-m = PPO.load(ck, device='cpu', custom_objects={'learning_rate': 0.0, 'lr_schedule': lambda _: 0.0, 'clip_range': lambda _: 0.0})
+act, spec = load_policy(ck)
 def run(model, randomize, seed):
     env = make_env(tracks=['icra'], randomize=randomize, random_start=False, seed=seed, model=model, timing=True,
-                   power_lat=8.0, wall_margin=0.08)
+                   power_lat=8.0, wall_margin=0.08, **spec)
     o, _ = env.reset()
     while True:
-        o, _, term, trunc, info = env.step(m.predict(o, deterministic=True)[0])
+        o, _, term, trunc, info = env.step(act(o))
         if term or trunc or info['laps'] >= 3:
             return info
 nom = [run(V.MODEL_TWIN, False, 7), run(V.MODEL_EMPIRICAL, False, 7)]

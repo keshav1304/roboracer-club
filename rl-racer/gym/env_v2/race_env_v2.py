@@ -67,7 +67,7 @@ class RaceEnvV2(gym.Env):
                  focus_track: str | None = None, focus_share: float = 0.0,
                  power_lat: float | None = None, power_thr: float = 0.25, wall_margin: float = 0.0,
                  bank: list | None = None, tip_share: float = 0.0, tip_seconds=(2.0, 3.0),
-                 scan_pool: str = 'mean'):
+                 scan_pool: str = 'mean', memory=()):
         super().__init__()
         unknown = set(reward_weights or {}) - set(REWARD_WEIGHTS)
         if unknown:
@@ -75,6 +75,7 @@ class RaceEnvV2(gym.Env):
         self.w = dict(REWARD_WEIGHTS, **(reward_weights or {}))
         assert scan_pool in C.SCAN_POOLS, scan_pool
         self.scan_pool = scan_pool                           # run11: 'meanmin' adds 108 min-pooled bins (obs v3)
+        self.memory = C.ScanMemory(memory)                   # past scans in the observation, e.g. C.MEMORY_OFFSETS
         self.randomize, self.random_start, self.empirical_share = randomize, random_start, empirical_share
         self.slide_is_crash, self.use_envelope, self.grip_shield = slide_is_crash, use_envelope, grip_shield
         self.max_steps, self.max_laps, self.gamma, self.timing = max_steps, max_laps, gamma, timing
@@ -104,16 +105,15 @@ class RaceEnvV2(gym.Env):
         else:
             self.bank = []
             for name in tracks:
-                folder = T.REAL.get(name) or (T.ensure_generated(int(name[3:])) if name.startswith('gen') else name)
+                folder = T.KNOWN.get(name) or (T.ensure_generated(int(name[3:])) if name.startswith('gen') else name)
                 self.bank.append((folder, name.endswith('_m'), name.endswith('_r')))
         self._cache = {}
         # optional curriculum (run8): set_family_weights() picks each episode's family by weight first, then an
         # entry of that family from this worker's bank. None (the default) = uniform over the bank, as before.
         self.fam_weights, self._fam_idx = None, None
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
-        n_scan = C.obs_dim(scan_pool) - 6
-        low = np.concatenate([np.zeros(n_scan + 1), -np.ones(5)]).astype(np.float32)
-        self.observation_space = spaces.Box(low, np.ones(C.obs_dim(scan_pool), np.float32), dtype=np.float32)
+        low = C.obs_low(scan_pool, self.memory.offsets)
+        self.observation_space = spaces.Box(low, np.ones(len(low), np.float32), dtype=np.float32)
         self._seed = seed
         self.car = None
 
@@ -199,6 +199,7 @@ class RaceEnvV2(gym.Env):
         self._stall_t, self._shield_over, self._coasting = 0.0, 0, False
         self._power_over = 0
         self.prev_phi = self._phi(self.prev_i, self._ey(x, y))
+        self.memory.reset()
         obs = self._observe(x, y, yaw, v0, 0.0)
         return obs, self._info_base()
 
@@ -243,7 +244,7 @@ class RaceEnvV2(gym.Env):
         """Where a fixed start puts the car: the real tracks' own spawn (s = 0), and on generated tracks the middle
         of the longest stretch curving no tighter than straight_r, since their s = 0 can sit in a tight corner
         (concave run: 2 of the best policy's 23 validation crashes came within 1.5 m of the spawn)."""
-        if tr.folder in T.REAL.values():
+        if tr.folder in T.KNOWN.values():
             return 0.0
         if getattr(tr, 'start_s', None) is None:
             h = np.unwrap(np.arctan2(tr.ty, tr.tx))
@@ -282,7 +283,7 @@ class RaceEnvV2(gym.Env):
         self.v_hist = [v_meas] + self.v_hist[:2]
         self.v_obs = v_meas
         return C.build_observation(scan, v_meas, self.last_steer, self.last_thr_action, yaw_rate, self.v_hist,
-                                   self.scan_pool)
+                                   self.scan_pool, self.memory.update(scan, x, y, yaw, v))
 
     def _info_base(self):
         p = self.params

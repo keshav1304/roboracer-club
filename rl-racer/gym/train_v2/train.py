@@ -1,8 +1,9 @@
 """PPO on env_v2, started from the teacher. The setup for the end to end (fully RL) policy.
 
 Nathaniel's changes to Rubi's first version:
-- --bank concave (default): each worker trains on its own disjoint slice of the 1200 training entries in
-  ../track_bank/bank.py (300 layouts: concave and hairpin, plain and restyled walls). --bank rubi keeps Rubi's generated bank.
+- --bank varied (default): each worker trains on its own disjoint slice of the 1200 training entries in
+  ../track_bank/bank.py (300 layouts: concave and hairpin, plain and restyled walls). --bank smooth keeps the 200 generated
+  tracks of env_v2/tracks.py plus the practice track.
 - --bc-speed: the teacher drives at this share of its planned speed during behaviour cloning (default 0.85;
   the first concave run used 0.72), so the policy learns the teacher's braking points near race pace.
 - --stop-at: stop once this many steps are done, with the learning rate and shaping still scheduled over --steps.
@@ -75,7 +76,7 @@ def evaluate_icra(model, laps=3):
     out = {}
     for m, name in ((V.MODEL_TWIN, 'twin'), (V.MODEL_EMPIRICAL, 'empirical')):
         env = make_env(tracks=['icra'], randomize=False, random_start=False, seed=7, model=m,
-                       scan_pool=C.pool_of_dim(model.observation_space.shape[0]))
+                       **C.obs_spec(model))
         obs, _ = env.reset()
         slides = 0
         while True:
@@ -247,17 +248,15 @@ def behaviour_cloning(model, vec, steps, gamma, noise=0.15, epochs=30, batch=512
     learns the returns."""
     n = vec.num_envs
     obs = vec.reset()
-    O, A, R, D = [], [], [], []
+    T = steps // n
+    O = np.empty((T, *obs.shape), np.float32)                                 # filled in place: with a memory it is GBs
+    A, R, D = np.empty((T, n, 2), np.float32), np.empty((T, n)), np.empty((T, n), bool)
     rng = np.random.default_rng(0)
-    for _ in range(steps // n):
+    for t in range(T):
         expert = np.array(vec.env_method('expert_action', speed), dtype=np.float32)
         act = np.clip(expert + rng.normal(0, noise, expert.shape), -1, 1).astype(np.float32)
-        O.append(obs.copy())
-        A.append(expert)
-        obs, rew, done, _ = vec.step(act)
-        R.append(rew.copy())
-        D.append(done.copy())
-    O, A, R, D = np.array(O), np.array(A), np.array(R), np.array(D)          # (T, n, ...)
+        O[t], A[t] = obs, expert
+        obs, R[t], D[t], _ = vec.step(act)
     G = np.zeros_like(R)
     run = np.zeros(n)
     for t in range(len(R) - 1, -1, -1):                                       # discounted returns per env
@@ -302,9 +301,10 @@ if __name__ == '__main__':
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--preset', choices=sorted(PRESETS), default='e2e_v2')
     ap.add_argument('--cfg', default='{}', help='JSON of make_env overrides on top of the preset')
-    ap.add_argument('--bank', choices=('concave', 'rubi'), default='concave',
-                    help="concave: disjoint slices of the bank.py training entries per worker")
-    ap.add_argument('--gen', type=int, default=200, help='generated tracks in the training bank (--bank rubi)')
+    ap.add_argument('--bank', choices=('varied', 'smooth'), default='varied',
+                    help='varied: ../track_bank, a disjoint slice of its training entries per worker. smooth: the '
+                         'generated tracks of env_v2/tracks.py')
+    ap.add_argument('--gen', type=int, default=200, help='generated tracks in the training bank (--bank smooth)')
     ap.add_argument('--holdout', default='icra', help="real tracks kept out of training, comma separated, or 'none'")
     ap.add_argument('--bc-steps', type=int, default=400_000, help='teacher samples for behaviour cloning (0 = off)')
     ap.add_argument('--bc-epochs', type=int, default=30)
@@ -341,14 +341,14 @@ if __name__ == '__main__':
     os.makedirs(out, exist_ok=True)
     holdout = [] if a.holdout == 'none' else [h for h in a.holdout.split(',') if h]
     cfg = dict(PRESETS[a.preset], n_generated=a.gen, gamma=a.gamma, holdout=holdout, **json.loads(a.cfg))
-    parts = B.partitions(a.workers, a.seed) if a.bank == 'concave' else [None] * a.workers
+    parts = B.partitions(a.workers, a.seed) if a.bank == 'varied' else [None] * a.workers
     with open(os.path.join(out, 'cfg.json'), 'w') as f:
         info = {'preset': a.preset, 'cfg': cfg, 'args': vars(a)}
-        if a.bank == 'concave':
+        if a.bank == 'varied':
             info['bank'] = {f: {'train_layouts': B.split(f)[0], 'val_layouts': B.split(f)[1]} for f in B.FAMILIES}
             info['bank']['per_worker'] = [[B.entry_name(e) for e in p] for p in parts]
         json.dump(info, f, indent=1)
-    if a.bank == 'rubi':
+    if a.bank == 'smooth':
         print(f'building {a.gen} generated tracks in {T.GEN_DIR} (once per machine)', flush=True)
         for i in range(a.gen):
             T.ensure_generated(i)
@@ -384,6 +384,7 @@ if __name__ == '__main__':
                     gae_lambda=0.95, learning_rate=lambda f: a.lr * (0.3 + 0.7 * f), clip_range=0.2,
                     ent_coef=0.0, target_kl=0.03, policy_kwargs={'net_arch': [256, 256], 'log_std_init': -0.5},
                     tensorboard_log=tb, verbose=1, device=a.device, seed=a.seed)
+        model.obs_spec = {'scan_pool': cfg.get('scan_pool', 'mean'), 'memory': tuple(cfg.get('memory', ()))}   # saved with it
         if a.bc_steps:
             print(f'behaviour cloning on {a.bc_steps} teacher steps at {a.bc_speed:.0%} of its speed', flush=True)
             behaviour_cloning(model, vec, a.bc_steps, a.gamma, epochs=a.bc_epochs,

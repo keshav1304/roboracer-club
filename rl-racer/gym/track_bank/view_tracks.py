@@ -56,7 +56,7 @@ def colour(v):
 PW, PH, HUD = 520, 440, 50
 runs = []
 for name in a.entries:
-    env = make_env(bank=[parse(name)], randomize=False, random_start=False, seed=7, model=V.MODEL_TWIN)
+    env = make_env(bank=[parse(name)], randomize=False, random_start=False, seed=7, model=V.MODEL_TWIN, **C.obs_spec(P))
     obs, _ = env.reset()
     tr = env.track
     occ = np.asarray(tr.gym_track.occupancy_map)

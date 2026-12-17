@@ -22,12 +22,15 @@ Details are in [gym/policies/README.md](gym/policies/README.md).
 
 | Step | Folder | What happens | Status |
 |---|---|---|---|
-| 1. Train | [gym/](gym/) | Learn on 200 generated tracks and two real ones, in a fast simulator fitted to AutoDRIVE's physics | Working. The results above come from here |
-| 2. Test | [autodrive/](autodrive/) | Drive a set of test tracks in AutoDRIVE that were kept out of training | Planned. So far the gym policy has been tested on one track, which was in its training |
+| 1. Train | [gym/](gym/) | Learn on 1,200 generated track variants and no real ones, in a fast simulator fitted to AutoDRIVE's physics | Working. The policy in the results above is older and also trained on ICRA 2026 |
+| 2. Test | [autodrive/](autodrive/) | Drive a set of test tracks in AutoDRIVE that were kept out of training | Started. Gym policies run here directly |
 | 3. Fine-tune | [autodrive/](autodrive/) | Keep training in several AutoDRIVE simulators at once | Planned |
 
-**The two folders are not connected yet.** They use different observations and controls, so a policy from
-one does not run in the other. An adapter is the next step.
+A policy exported from the gym runs in `autodrive/` as it is: `rl/eval_ppo.py --model POLICY.npz` gives it the
+gym's observation and controls. Fine-tuning one there is the next step.
+
+The best policy so far finishes 508 of 520 unseen generated tracks in the gym, but still crashes on ICRA 2026.
+See [gym/track_bank/README.md](gym/track_bank/README.md).
 
 [autodrive/](autodrive/) also trains policies from scratch today. Its best recorded model drives 7 to 8 laps
 per episode on the track it was fine-tuned on.

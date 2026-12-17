@@ -35,13 +35,14 @@ def export(ckpt, out):
         o = rng.uniform(model.observation_space.low, model.observation_space.high).astype(np.float32)
         a_sb3, _ = model.predict(o, deterministic=True)
         assert np.max(np.abs(actor(o) - a_sb3)) < 1e-4, 'numpy actor does not match SB3'
-    pool = C.pool_of_dim(model.observation_space.shape[0])          # run11: obs v3 (mean + min LiDAR bins) or v2
+    spec = C.obs_spec(model)
+    meta = C.metadata(**spec)
     cfg_path = os.path.join(os.path.dirname(ckpt), 'cfg.json')
     cfg = open(cfg_path).read() if os.path.isfile(cfg_path) else '{}'
-    np.savez(out, **W, **C.metadata(pool), residual=0.0, steer_residual=0.0,
+    np.savez(out, **W, **meta, residual=0.0, steer_residual=0.0,
              source=f'env_v2 end to end PPO, {os.path.basename(os.path.dirname(ckpt))}/{os.path.basename(ckpt)}',
              train_cfg=json.dumps(json.loads(cfg)))
-    print(f'wrote {out} (obs {C.obs_dim(pool)}, contract v{C.metadata(pool)["obs_version"]}, scan {pool}), '
+    print(f'wrote {out} (obs {model.observation_space.shape[0]}, contract v{meta["obs_version"]}, {spec}), '
           'numpy actor matches SB3')
 
 

@@ -48,7 +48,7 @@ MAP_H, HUD = 820, 150
 runs = []
 for label, model in (('twin', V.MODEL_TWIN), ('empirical', V.MODEL_EMPIRICAL)):
     env = make_env(tracks=['icra'], randomize=a.randomize, random_start=False, seed=a.seed, model=model,
-                   timing=not a.no_timing)
+                   timing=not a.no_timing, **C.obs_spec(P))
     obs, _ = env.reset()
     runs.append(dict(env=env, obs=obs, label=label, pts=[], info=None, done=False, slides=0))
 

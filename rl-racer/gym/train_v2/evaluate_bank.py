@@ -1,8 +1,9 @@
 """Deterministic evaluation of checkpoints on tracks they never trained on, and picking the best seed.
 
-  python evaluate_bank.py train_v2/runs/X/final.zip train_v2/runs/Y/final.zip            # 200 validation entries
-  python evaluate_bank.py ... --groups val,hard,icra --out results.json
-  python evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
+  python train_v2/evaluate_bank.py train_v2/runs/X/final.zip train_v2/runs/Y/final.zip            # 200 validation entries
+  python train_v2/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard             # an exported policy
+  python train_v2/evaluate_bank.py ... --groups val,hard,icra --out results.json
+  python train_v2/evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
 
 Every entry: the policy drives 3 laps from a fixed start (on generated tracks the middle of their longest straight)
 with nominal physics (no randomisation) on the twin model,
@@ -11,7 +12,7 @@ the same conditions as Rubi's gate G1. Groups:
   val_<family>   one family's: val_concave and val_hairpin are the first run's (200 and 100 entries),
                  val_concave_styled and val_hairpin_styled the restyled walls' (160 and 60)
   hard  our 40 hard tracks as generated (hard_tracks.py)
-  icra  ICRA, never trained on
+  icra, iros_2026   the gym copies of the ICRA 2026 and IROS 2026 tracks, never trained on
 Ranking (on the first group): clean entries, then metres driven before any crash, then mean flying lap
 relative to the teacher's lap on the same entry. Clearance is the closest any of 8 points on the car's outline
 came to a wall, sampled every step like the env's own collision check.
@@ -31,17 +32,15 @@ sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
 sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))                 # bank.py and the generators
 
 import bank as B                                                          # noqa: E402
+import tracks as T                                                        # noqa: E402
+from policy import load_policy                                            # noqa: E402
 
 _models = {}
 
 
 def _policy(path):
     if path not in _models:
-        import torch
-        torch.set_num_threads(1)
-        from stable_baselines3 import PPO
-        _models[path] = PPO.load(path, device='cpu', custom_objects={
-            'learning_rate': 0.0, 'lr_schedule': lambda _: 0.0, 'clip_range': lambda _: 0.2})
+        _models[path] = load_policy(path)
     return _models[path]
 
 
@@ -67,9 +66,9 @@ def run_one(job):
     from race_env_v2 import make_env
     import vehicle as V
     import contract as C
-    m = _policy(path)
+    act, spec = _policy(path)
     env = make_env(bank=[entry], randomize=False, random_start=False, seed=7, model=V.MODEL_TWIN,
-                   scan_pool=C.pool_of_dim(m.observation_space.shape[0]))
+                   **spec)
     obs, _ = env.reset()
     rng = None
     if jit:
@@ -80,14 +79,13 @@ def run_one(job):
         c = env.car
         wheel = -np.radians(c.st[V.S_STEER])
         c.reset(c.x + r * np.cos(th), c.y + r * np.sin(th), c.yaw + np.radians(rng.uniform(-2.0, 2.0)), c.speed, wheel)
-    n_scan = m.observation_space.shape[0] - 6
+    scan = C.scan_entries(**spec)
     clear = []
     while True:
         if rng is not None:
             obs = obs.copy()
-            obs[:n_scan] = np.clip(obs[:n_scan] + rng.normal(0.0, 0.002, n_scan), 0.0, 1.0)
-        act, _ = m.predict(obs, deterministic=True)
-        obs, _, term, trunc, info = env.step(act)
+            obs[scan] = np.clip(obs[scan] + rng.normal(0.0, 0.002, scan.sum()), 0.0, 1.0)
+        obs, _, term, trunc, info = env.step(act(obs))
         clear.append(_clearance(env))
         if term or trunc or info['laps'] >= laps:
             break
@@ -108,9 +106,8 @@ def group_entries(name):
     if name == 'hard':
         import hard_tracks as H
         return [(H.ensure_hard(f, i), False, False) for f, i in H.hard_specs()]
-    if name == 'icra':
-        import tracks as T
-        return [(T.REAL['icra'], False, False)]
+    if name in T.KNOWN:
+        return [(T.KNOWN[name], False, False)]
     raise ValueError(name)
 
 

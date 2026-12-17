@@ -7,6 +7,7 @@ Policies are ranked as in race_env.py: consecutive clean laps, then lap time.
 from __future__ import annotations
 
 import argparse
+from functools import partial
 
 import numpy as np
 
@@ -38,7 +39,8 @@ def main() -> None:
         from gym_policy import GymPolicy, GymPolicyEnv
         if args.throttle_range or args.stochastic:
             ap.error('--throttle-range and --stochastic do not apply to a gym policy')
-        model, make_env = GymPolicy(args.model), GymPolicyEnv
+        model = GymPolicy(args.model)
+        make_env = partial(GymPolicyEnv, obs_spec=model.obs_spec)
     else:
         from stable_baselines3 import PPO
         model, make_env = PPO.load(args.model, device=args.device), AutoDriveEnv

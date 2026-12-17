@@ -19,27 +19,14 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
 
+from policy import load_policy                # noqa: E402
 from race_env_v2 import make_env              # noqa: E402
 import vehicle as V                           # noqa: E402
 
 
-def load(path):
-    if path.endswith('.npz'):
-        P = dict(np.load(path))
-
-        def act(o):
-            h = np.tanh(P['w1'] @ o + P['b1'])
-            h = np.tanh(P['w2'] @ h + P['b2'])
-            return np.clip(P['w3'] @ h + P['b3'], -1, 1).astype(np.float32)
-        return act
-    from stable_baselines3 import PPO
-    # the schedules are pickled lambdas, which segfault on another Python version; only the weights are needed
-    m = PPO.load(path, device='cpu', custom_objects={'learning_rate': 0.0, 'lr_schedule': lambda _: 0.0, 'clip_range': lambda _: 0.0})
-    return lambda o: m.predict(o, deterministic=True)[0]
-
-
-def run(act, track='icra', laps=3, model=V.MODEL_TWIN, randomize=False, timing=True, seed=7, delay=None):
-    env = make_env(tracks=[track], randomize=randomize, random_start=False, seed=seed, model=model, timing=timing)
+def run(policy, track='icra', laps=3, model=V.MODEL_TWIN, randomize=False, timing=True, seed=7, delay=None):
+    act, spec = policy
+    env = make_env(tracks=[track], randomize=randomize, random_start=False, seed=seed, model=model, timing=timing, **spec)
     obs, _ = env.reset()
     if delay is not None:
         env.car.p[V.IDX['delay_s']] = env.car.p[V.IDX['delay_t']] = delay
@@ -56,27 +43,27 @@ def run(act, track='icra', laps=3, model=V.MODEL_TWIN, randomize=False, timing=T
 
 
 def main(path):
-    act = load(path)
+    policy = load_policy(path)
     ok = {}
     for g, m in (('G1', V.MODEL_TWIN), ('G2', V.MODEL_EMPIRICAL)):
-        r = run(act, laps=6, model=m)
+        r = run(policy, laps=6, model=m)
         ok[g] = not r['crash'] and r['slides'] == 0
         print(f'{g} ICRA {"twin" if m == V.MODEL_TWIN else "empirical"}: '
               f'{"CRASH " + r["why"] if r["crash"] else "clean"}, {r["laps"]} laps, flying {r["flying"]}, '
               f'slide steps {r["slides"]}')
-    g3 = sum(run(act, randomize=True, timing=False, seed=1000 + k)['crash'] for k in range(20))
+    g3 = sum(run(policy, randomize=True, timing=False, seed=1000 + k)['crash'] for k in range(20))
     print(f'G3 randomised physics: {g3}/20 crashed   (P5 6/20, PP x1.15 0/20)')
-    g4 = sum(run(act, randomize=True, timing=True, seed=1000 + k)['crash'] for k in range(20))
+    g4 = sum(run(policy, randomize=True, timing=True, seed=1000 + k)['crash'] for k in range(20))
     print(f'G4 randomised physics + timing: {g4}/20 crashed   (P5 13/20, PP x1.15 7/20)')
     best = 0
     for ms in range(30, 160, 20):
-        if run(act, delay=ms / 1000.0)['crash']:
+        if run(policy, delay=ms / 1000.0)['crash']:
             break
         best = ms
     print(f'G5 delay tolerance: clean up to {best} ms of steering and throttle delay')
     g6, rel = 0, []
     for i in range(900, 910):
-        r = run(act, track=f'gen{i:04d}')
+        r = run(policy, track=f'gen{i:04d}')
         g6 += not r['crash']
         if r['flying']:
             rel.append(r['flying'] / r['teacher'])

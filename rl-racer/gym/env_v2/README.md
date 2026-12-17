@@ -31,8 +31,8 @@ We read AutoDRIVE's Unity source (`Tinker-Twins/AutoDRIVE`, branch `AutoDRIVE-Si
 |---|---|---|
 | Sideways tyre | per axle F_y = mu · sy · N · curve(slip angle); Unity spline, peak 1.0 at slip 0.01, falls to 0.5 by 0.1 | prefab `m_SidewaysFriction` |
 | Front peak by wheel angle | × 1 up to 14°, falling to × 0.75 at 18° | our logs (AUTODRIVE_PHYSICS.md 1) |
-| Drive | AWD (`driveType` CAWD). Wheels spin toward v* = 428/4 · 0.059 / 0.25 · throttle = **25.25 · throttle**. a = clip(8 · (v* − v), −mu · 2.9, +mu · 5.4) | scene MotorTorque 428, prefab wheel radius and damping |
-| Throttle exactly 0 | **brakes all four wheels** (`brakeTorque = MotorTorque`). a = −mu · 4.1 | `VehicleController.Drive()` |
+| Drive | AWD (`driveType` CAWD). Wheels spin toward v* = 428/4 · 0.059 / 0.25 · throttle = **25.25 · throttle**. a = clip(8 · (v* − v), −mu · 5.30, +mu · 5.4) | scene MotorTorque 428, prefab wheel radius and damping |
+| Throttle exactly 0 | **brakes all four wheels** (`brakeTorque = MotorTorque`). a = −mu · 5.37 | `VehicleController.Drive()`, 111 braking tests (2026-12-06) |
 | Drag | −0.273 · v on everything | prefab Rigidbody `m_Drag` |
 | Load transfer | N_front = m (g l_r − a_x h) / L, h 0.065 m | prefab COM |
 | Geometry | l_f 0.1747, l_r 0.1553 (L = 0.33), LiDAR 0.268 m ahead of the rear axle | prefab wheel colliders, COM and LIDAR transforms |
@@ -57,6 +57,8 @@ The longitudinal model is a servo toward v* that friction limits. That is what y
 | P5 + grip shield | clean, 11.51 s | clean, 11.42 s | clean 10/10, 11.52 s |
 
 The twin is the first env that gets x1.20 right. The old env was optimistic right at the edge.
+
+**Since the braking refit of 2026-12-06** the pure pursuit rows still hold, and P5 keeps its pace (11.42 s), but P5 slides in 9 of 20 twin runs with different timing seeds. It was 4 of 20 before the refit, and 0 of 10 laps in AutoDRIVE. The grip shield makes P5 brake mid-corner, so the gym is now somewhat too strict on braking while turning. `test_v2.py` reports these slides without failing on them.
 
 ## Refit, 2026-11-01
 
@@ -92,6 +94,8 @@ The refit policy was clean on only about 57 % of AutoDRIVE laps (16 of 28). Two 
 
 ### What the gym still gets wrong (2026-11-02)
 
+Measured before the braking refit, which closes the straight-line part of the throttle 0 row.
+
 Pure pursuit drives the same line and speeds in the gym and in AutoDRIVE (min speeds within 0.15 m/s, line within 0.03 m). The end to end policies do not, because they drive nearer the limit. Replaying 5,794 half-second AutoDRIVE windows in the twin (logged state and commands, real delays) shows where.
 
 | What the car is doing | Gym vs AutoDRIVE |
@@ -124,14 +128,18 @@ The observation carries what is still in flight, so the problem stays Markov und
 ## Tracks, so the policy learns driving and not one track
 
 - **Real tracks.** `practice`, plus `icra` (ICRA 2026), which is held out by default and is the test. The `v2` policies in `../policies/` trained with `--holdout none`, so they have seen it. IROS 2026's track-20260731 is a second SLAM map of the practice loop, so it is not listed.
-- **200 generated tracks** (`tracks.py`). Random hull, then edge midpoints pushed in and out, which gives S-bends, hairpins and chicanes. 28 to 75 m long, 1.3 to 2.4 m wide, radii down to about 0.5 m. Built from a fixed seed per track, so every machine gets the same ones.
+- **Test only.** `iros_2026`, the IROS 2026 track with its mapping errors corrected. It never enters a training bank.
+- **The varied bank** ([../track_bank/](../track_bank/)), the default for training since 2026-12. 1,200 entries with long straights into hairpins, dead ends, bulges and thin walls, and no real track.
+- **200 smooth generated tracks** (`tracks.py`, `--bank smooth`). Random hull, then edge midpoints pushed in and out, which gives S-bends, hairpins and chicanes. 28 to 75 m long, 1.3 to 2.4 m wide, radii down to about 0.5 m. Built from a fixed seed per track, so every machine gets the same ones.
 - **Variants.** Every track is also mirrored and reversed. That doubles the corners in each direction and evens out left and right, which E2E_mu never had.
 - **Starts.** Random start point, ±60 % of the half width off centre, ±0.2 rad of heading, 0 to 5 m/s.
 
 ## Action, observation, reward
 
 - **Action.** `action[0]` is the share of the steering the envelope allows at this speed. The envelope keeps demand ≤ 0.95 × the nominal limit, and allows the full 30° below 2 m/s. It is the same function in the deploy node, so AutoDRIVE never receives a command the env did not allow. `action[1]` below −0.9 sends throttle 0 (brake). Above that, throttle goes from 0.005 to 0.32, so coasting and braking are two different choices, as in AutoDRIVE.
-- **Observation (114).** 108 LiDAR bins, speed, last steer, last throttle action, yaw rate, two accelerations. LiDAR has 1 to 3 cm of noise and up to 1 % dropout, speed has 2 % noise.
+- **Observation (114).** 108 LiDAR bins, speed, last steer, last throttle action, yaw rate, two accelerations. LiDAR has 1 to 3 cm of noise and up to 1 % dropout, speed has 2 % noise. Two options add to it, and an exported policy records which ones it uses:
+  - `scan_pool='meanmin'` (222) adds the closest return in each of the 108 bins. The mean blurs wall edges and the tips of dead ends.
+  - `memory=(5, 10, 20, 40)` (+228) adds what the car saw 0.25, 0.5, 1 and 2 s ago: the closest return in 54 directions, plus how far the car has moved and turned since. One scan cannot tell a dead end from a hairpin once the opening is behind the car. Right after a start, or after AutoDRIVE moves the car, the oldest scan it has stands in. New, not yet shown to help.
 - **Reward v4.** Per step: 10 × metres along the centre line, −1 per 50 ms of time, +50 per lap, −100 and the episode ends for a wall, a slide (> 50 ms past 4 × the peak slip), a spin (> 15° beyond kinematic body slip) or a stall (< 0.3 m/s for 1 s). There are also −3.5 × max(0, demand / limit − 0.85)², −0.1 × |steering change| and −0.02 × |throttle change|. **No centre-line term**, because that is what pins a car to the middle.
   - **Slide counts as a crash.** The gym is a little optimistic at the edge, so a slide in the gym is a wall in AutoDRIVE.
   - **Stall is a crash.** With gamma 0.995, standing still is otherwise as cheap as crashing, which is how preset S learned to stand still.
@@ -141,7 +149,7 @@ The observation carries what is still in flight, so the problem stays Markov und
 Three pieces make the racing line something the policy can find. None of them caps it.
 
 1. **Gamma 0.995** (10 s of look-ahead). A wide entry costs a little now and pays on the next straight.
-2. **A teacher** (`teacher.py`) for every track. The line is the minimum-curvature line inside the walls, which is outside-inside-outside (a bounded least squares on second differences, 0.35 m from the walls). Speed is planned with the friction ellipse. The teacher drives it with pure pursuit and is clean on every track and both models (ICRA 2026 12.49 s, faster than the club line at x1.15).
+2. **A teacher** (`teacher.py`) for every track. The line is the minimum-curvature line inside the walls, which is outside-inside-outside (a bounded least squares on second differences, 0.35 m from the walls, then solved again from its own result 8 times so it also opens up tight hairpins). Speed is planned with the friction ellipse. The teacher drives it with pure pursuit and is clean on every track and both models (ICRA 2026 12.49 s, faster than the club line at x1.15).
    - **BC warm start.** Training starts with behaviour cloning on the teacher, with action noise so recoveries are seen. The critic learns the teacher's returns.
    - **Potential shaping.** For the first 30 % of training a shaping term γΦ(s′) − Φ(s), Φ = −k (ey − ey_teacher)², pulls toward the teacher's line. It is potential based (Ng et al. 1999), so it does not change which policy is best, and it is turned down to 0.
 3. **The reward is pure lap time at the end.** Where the real physics prefers a later apex or a wider arc than minimum curvature, PPO is free to find it. To see whether it did, compare flying laps against `teacher_lap` in `info`.

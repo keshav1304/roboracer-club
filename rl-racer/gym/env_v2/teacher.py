@@ -42,9 +42,46 @@ LOOK_RADIUS = 1.2        # lookahead never past this x the tightest radius in th
 A_DRIVE, A_BRAKE, DRAG = 5.4, 4.1, 0.273
 
 
+def bounded_least_squares(A, b, lo, hi, tol=1e-9, max_iter=60):
+    """min |A x - b|^2 with lo <= x <= hi, for a sparse A (primal-dual interior point, one sparse solve per step).
+    scipy's lsq_linear solves the same problem but took over a minute per track: its inner solver converges slowly on
+    second differences and often stopped at the iteration limit."""
+    from scipy.sparse import diags
+    from scipy.sparse.linalg import splu
+    H, g = (A.T @ A).tocsc(), -(A.T @ b)
+    x = 0.5 * (lo + hi)
+    scale = max(1e-6, float(np.abs(H @ x + g).max()))
+    zl, zu = np.full(len(x), scale), np.full(len(x), scale)                  # pressure against each bound
+    for _ in range(max_iter):
+        sl, su = x - lo, hi - x
+        grad = H @ x + g - zl + zu
+        gap = float(zl @ sl + zu @ su) / (2 * len(x))
+        if gap < tol * scale and np.abs(grad).max() < tol * scale:
+            break
+        K = splu(H + diags(zl / sl + zu / su, format='csc'))
+
+        def direction(mu, corr_l=0.0, corr_u=0.0):
+            dx = K.solve(-grad + (mu - corr_l) / sl - zl - (mu - corr_u) / su + zu)
+            return dx, (mu - corr_l) / sl - zl - zl / sl * dx, (mu - corr_u) / su - zu + zu / su * dx
+
+        def longest(dx, dl, du):                                             # largest step that keeps all positive
+            r = [1.0]
+            for v, d in ((sl, dx), (su, -dx), (zl, dl), (zu, du)):
+                neg = d < 0
+                if neg.any():
+                    r.append(float((-v[neg] / d[neg]).min()))
+            return min(r)
+        dx, dl, du = direction(0.0)                                          # predictor, then corrector (Mehrotra)
+        a = longest(dx, dl, du)
+        ahead = float((zl + a * dl) @ (sl + a * dx) + (zu + a * du) @ (su - a * dx)) / (2 * len(x))
+        dx, dl, du = direction(gap * (ahead / gap) ** 3, dx * dl, -dx * du)
+        a = 0.995 * longest(dx, dl, du)
+        x, zl, zu = x + a * dx, zl + a * dl, zu + a * du
+    return np.clip(x, lo, hi)
+
+
 def min_curvature_offsets(cx, cy, wr, wl, step=2, margin=MARGIN):
     """Lateral offsets e (m, + left) of the minimum-curvature line at every centre-line point."""
-    from scipy.optimize import lsq_linear
     from scipy.sparse import lil_matrix
     idx = np.arange(0, len(cx), step)
     n = len(idx)
@@ -66,8 +103,8 @@ def min_curvature_offsets(cx, cy, wr, wl, step=2, margin=MARGIN):
     hi = wl[idx] - margin
     bad = lo > hi                                                      # narrower than 2 x margin: stay central
     lo[bad], hi[bad] = -0.01, 0.01
-    sol = lsq_linear(A.tocsr(), b, bounds=(lo, hi), method='trf', lsmr_tol='auto', max_iter=200)
-    e = np.interp(np.arange(len(cx)), np.append(idx, len(cx)), np.append(sol.x, sol.x[0]))
+    x = bounded_least_squares(A.tocsc(), b, lo, hi)
+    e = np.interp(np.arange(len(cx)), np.append(idx, len(cx)), np.append(x, x[0]))
     return e
 
 

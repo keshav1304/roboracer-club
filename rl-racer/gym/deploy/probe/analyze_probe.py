@@ -37,7 +37,7 @@ def main(paths):
             tt, vv = t[m], v[m]
             k = np.argmax(vv < vv[0] - 0.05) if np.any(vv < vv[0] - 0.05) else 0     # first effect = delay
             dec = -slope(tt[k:], vv[k:])
-            ref = 'a_brake 4.1' if name == 'brake' else 'a_eb 2.9'
+            ref = 'a_brake 5.37' if name == 'brake' else 'a_eb 5.30'
             print(f'{p}: {name} deceleration {dec:.2f} m/s^2 at ~{vv[k:].mean():.1f} m/s, '
                   f'after {1000 * (tt[k] - tt[0]):.0f} ms (env_v2: {ref} + 0.273 v)')
         elif name == 'steer':

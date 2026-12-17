@@ -1,4 +1,4 @@
-"""Tracks for env_v2: the three AutoDRIVE tracks we have, their mirror and reverse copies, and generated ones.
+"""Tracks for env_v2: the AutoDRIVE tracks we have, their mirror and reverse copies, and generated ones.
 
 Why so many. A policy trained on one track learns that track (which LiDAR picture means which action),
 not how to drive. Training on many shapes, with each one also mirrored and run backwards, forces the
@@ -25,9 +25,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 V1_TRACKS = os.path.join(HERE, '..', 'env', 'tracks')
 V2_TRACKS = os.path.join(HERE, 'tracks')
 GEN_DIR = os.environ.get('ENV_V2_TRACK_CACHE', os.path.join(V2_TRACKS, 'generated'))
-# IROS 2026 track-20260731 is a second SLAM map of the practice track (same 30.8 m loop), so it is not listed.
 REAL = {'icra': os.path.join(V1_TRACKS, 'icra'), 'practice': os.path.join(V1_TRACKS, 'practice')}
 HOLDOUT = ('icra',)
+# Only for testing, never in a training bank. iros_2026 is the playground's map of the IROS 2026 build with its mapping
+# errors corrected. The older track-20260731 map is a second SLAM map of the practice track, so it is not listed.
+TEST = {'iros_2026': os.path.join(V1_TRACKS, 'iros_2026')}
+KNOWN = {**REAL, **TEST}
 RES = 0.05
 
 
