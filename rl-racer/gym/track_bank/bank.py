@@ -13,6 +13,10 @@ The plain families' layouts are taken from the first concave run's training layo
 are unchanged, so results on val_concave and val_hairpin compare with earlier runs. The styled families take the
 rest of those training layouts plus new ones, and have new validation layouts of their own (STYLED_VAL), placed
 as run3's shares placed them (_VAL_SHARES), so every run validates on the same layouts.
+Dead ends (optional, partitions(dead=0.4)): that share of the training layouts, all from the styled families, swap
+their walls for a copy with dead ends (concave_dead, hairpin_dead: same path and otherwise the same walls, see
+wall_styles.dead_end), so a run with them differs from one without only there. val_concave_dead and val_hairpin_dead
+are 160 entries from 40 further layouts. They are scored on their own and not part of the 520.
 Layouts in EXCLUDE are left out of training because even the teacher crashes on them at 72 % speed.
 The training entries are cut into one disjoint slice per worker. Every split is fixed (SPLIT_SEED), so every seed
 and branch trains and validates on the same tracks.
@@ -43,8 +47,11 @@ BUILD = {
     'concave_styled': lambda i: WS.ensure_styled('concave', i),
     'hairpin': HT.ensure_hairpin,
     'hairpin_styled': lambda i: WS.ensure_styled('hairpin', i),
+    'concave_dead': lambda i: WS.ensure_styled('concave', i, dead=True),
+    'hairpin_dead': lambda i: WS.ensure_styled('hairpin', i, dead=True),
 }
 FAMILIES = tuple(SHARES)
+DEAD_VAL = {'concave_dead': range(5000, 5025), 'hairpin_dead': range(5000, 5015)}   # layouts nothing else uses
 EXCLUDE = {'hairpin': {60}, 'hairpin_styled': {60},  # the teacher at 72 % crashes on hairpin_0060 reversed and
            'concave_styled': {211}}                    # slides on concave_styled_0211 (precompute.py)
 _FIRST_RUN = {'concave': (200, 50), 'hairpin': (100, 25)}                # (layouts, validation) of the first run
@@ -74,6 +81,8 @@ def _splits():
         styled_train = rest + [next(fresh) for _ in range(n_styled - len(rest))]
         out[base] = (sorted(plain), old_val)
         out[styled] = (sorted(i for i in styled_train if i not in EXCLUDE.get(styled, ())), styled_val)
+    for f, val in DEAD_VAL.items():                                        # never train on their own, see train_entries
+        out[f] = ([], [i for i in val if i not in EXCLUDE.get(f, ())])
     return out
 
 
@@ -90,18 +99,31 @@ def entries(layouts, family='concave'):
     return [(build(i), m, r) for i in layouts for m in (False, True) for r in (False, True)]
 
 
-def train_entries(families=None):
-    return [e for f in (families or FAMILIES) for e in entries(split(f)[0], f)]
+def dead_layouts(dead):
+    """{styled family: its training layouts that get dead ends} when `dead` of all training layouts do. A fixed
+    draw, so a larger share contains a smaller one."""
+    styled = [(f, i) for f in FAMILIES if f.endswith('_styled') for i in split(f)[0]
+              if i not in EXCLUDE.get(f.replace('_styled', '_dead'), ())]
+    n = round(dead * sum(len(split(f)[0]) for f in FAMILIES))
+    assert n <= len(styled), f'at most {len(styled)} layouts can have dead ends'
+    pick = [styled[j] for j in np.random.default_rng(SPLIT_SEED + 2).permutation(len(styled))[:n]]
+    return {f: sorted(i for g, i in pick if g == f) for f in FAMILIES if f.endswith('_styled')}
+
+
+def train_entries(families=None, dead=0.0):
+    swap = dead_layouts(dead) if dead else {}
+    return [e for f in (families or FAMILIES) for i in split(f)[0]
+            for e in entries([i], f.replace('_styled', '_dead') if i in swap.get(f, ()) else f)]
 
 
 def val_entries(families=None):
     return [e for f in (families or FAMILIES) for e in entries(split(f)[1], f)]
 
 
-def partitions(n_workers, seed):
+def partitions(n_workers, seed, dead=0.0):
     """The training entries shuffled (differently per seed) and dealt out like cards, one disjoint slice per
-    worker, so every entry is used and slice sizes differ by at most one."""
-    e = train_entries()
+    worker, so every entry is used and slice sizes differ by at most one. Whatever `dead` is, every worker gets the same paths."""
+    e = train_entries(dead=dead)
     order = np.random.default_rng(seed).permutation(len(e))
     return [[e[j] for j in order[w::n_workers]] for w in range(n_workers)]
 

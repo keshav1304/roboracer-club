@@ -9,6 +9,9 @@ Nathaniel's changes to Rubi's first version:
 - --stop-at: stop once this many steps are done, with the learning rate and shaping still scheduled over --steps.
   Run phase 1 as --steps 50000000 --stop-at 20000000, then --resume final.zip --steps 30000000: Stable Baselines
   adds the steps already done to the total, so the learning rate carries on as if it were one 50M run.
+- --dead-ends 0.4: that share of the training layouts get dead ends in their walls (../track_bank/bank.py).
+- --practice 0.5: after cloning, that share of the episodes go to the tracks the policy crashes on most
+  (env_v2 set_practice). The final crash rate of every track is saved as practice.json.
 - --resume also reseeds the model, so two branches from the same checkpoint with the same --seed differ only
   in what --cfg changes.
 
@@ -153,6 +156,32 @@ class MixSchedule(BaseCallback):
 
     def _on_step(self):
         return True
+
+
+class Practice(BaseCallback):
+    """Switches extra practice on when PPO starts (so the teacher's crashes during cloning do not count), logs how hard
+    the practised tracks are, and saves every track's crash rate at the end."""
+
+    def __init__(self, share, out_dir):
+        super().__init__()
+        self.share, self.out = share, out_dir
+
+    def _on_training_start(self):
+        self.training_env.env_method('set_practice', self.share)
+
+    def _on_rollout_start(self):
+        st = [x for w in self.training_env.env_method('practice_stats') for x in w]
+        rate = np.array([c for _, c, _ in st])
+        self.logger.record('practice/crash_rate', rate.mean())                       # over all tracks alike
+        self.logger.record('practice/crash_rate_practised', (rate ** 2).sum() / rate.sum())   # as practice picks them
+
+    def _on_step(self):
+        return True
+
+    def _on_training_end(self):
+        st = sorted((x for w in self.training_env.env_method('practice_stats') for x in w), key=lambda x: -x[1])
+        with open(os.path.join(self.out, 'practice.json'), 'w') as f:
+            json.dump([dict(entry=n, crash_rate=round(c, 3), episodes=k) for n, c, k in st], f, indent=1)
 
 
 class LRHold(BaseCallback):
@@ -304,6 +333,9 @@ if __name__ == '__main__':
     ap.add_argument('--bank', choices=('varied', 'smooth'), default='varied',
                     help='varied: ../track_bank, a disjoint slice of its training entries per worker. smooth: the '
                          'generated tracks of env_v2/tracks.py')
+    ap.add_argument('--dead-ends', type=float, default=0.0, help='share of the training layouts with dead ends '
+                    '(--bank varied)')
+    ap.add_argument('--practice', type=float, default=0.0, help='share of episodes on the tracks that crash most')
     ap.add_argument('--gen', type=int, default=200, help='generated tracks in the training bank (--bank smooth)')
     ap.add_argument('--holdout', default='icra', help="real tracks kept out of training, comma separated, or 'none'")
     ap.add_argument('--bc-steps', type=int, default=400_000, help='teacher samples for behaviour cloning (0 = off)')
@@ -341,7 +373,7 @@ if __name__ == '__main__':
     os.makedirs(out, exist_ok=True)
     holdout = [] if a.holdout == 'none' else [h for h in a.holdout.split(',') if h]
     cfg = dict(PRESETS[a.preset], n_generated=a.gen, gamma=a.gamma, holdout=holdout, **json.loads(a.cfg))
-    parts = B.partitions(a.workers, a.seed) if a.bank == 'varied' else [None] * a.workers
+    parts = B.partitions(a.workers, a.seed, a.dead_ends) if a.bank == 'varied' else [None] * a.workers
     with open(os.path.join(out, 'cfg.json'), 'w') as f:
         info = {'preset': a.preset, 'cfg': cfg, 'args': vars(a)}
         if a.bank == 'varied':
@@ -401,6 +433,9 @@ if __name__ == '__main__':
            Schedule(a.steps, a.shaping if (not a.resume or a.shaping_until) else 0.0, a.shaping_frac, a.eval_every, out,
                     a.shaping_until),
            StopAt(a.stop_at)] + ([mix] if mix else []) + ([lrhold] if lrhold else [])
+    if a.practice:
+        cbs.append(Practice(a.practice, out))
+        print(f'extra practice: {a.practice:.0%} of episodes on the tracks that crash most', flush=True)
     stopper = StopFile(a.stop_file)
     cbs.append(stopper)
     ema = EMA(a.ema, a.ckpt, out) if a.ema > 0 else None

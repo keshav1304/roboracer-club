@@ -53,6 +53,7 @@ TIMING = dict(late_prob=(0.0, 0.02), late_extra=(0.05, 0.15), step_jitter=0.005,
 SENSOR = dict(lidar_noise=(0.01, 0.03), lidar_dropout=(0.0, 0.01), speed_noise=0.02)
 SPIN_BETA = math.radians(15.0)
 SLIDE_TIME = 0.05             # s of tyre sliding in one step that counts as a slide
+PRACTICE_RATE = 0.2           # weight of the newest episode in a track's running crash rate (set_practice)
 STALL_SPEED, STALL_TIME, STALL_GRACE = 0.3, 1.0, 2.0
 
 
@@ -111,6 +112,11 @@ class RaceEnvV2(gym.Env):
         # optional curriculum (run8): set_family_weights() picks each episode's family by weight first, then an
         # entry of that family from this worker's bank. None (the default) = uniform over the bank, as before.
         self.fam_weights, self._fam_idx = None, None
+        # optional extra practice: set_practice(share) makes that share of episodes pick their track by how often the
+        # policy has lately crashed on it, the rest stay uniform. Per entry of this worker's bank: a running crash rate
+        # (new tracks start at 0.5, so they get tried) and the episodes driven. 0 (the default) = off, nothing changes.
+        self.practice, self._entry = 0.0, None
+        self.crash_rate, self.episodes = np.full(len(self.bank), 0.5), np.zeros(len(self.bank), int)
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
         low = C.obs_low(scan_pool, self.memory.offsets)
         self.observation_space = spaces.Box(low, np.ones(len(low), np.float32), dtype=np.float32)
@@ -135,7 +141,19 @@ class RaceEnvV2(gym.Env):
         """{family: weight} for the run8 curriculum (families as in bank.py, e.g. concave_styled), or None."""
         self.fam_weights = {k: float(v) for k, v in weights.items()} if weights else None
 
+    def set_practice(self, share: float):
+        """Start counting crashes afresh and give `share` of the episodes to the tracks with the most."""
+        self.practice = float(share)
+        self.crash_rate[:], self.episodes[:], self._entry = 0.5, 0, None    # the episode under way is not counted
+
+    def practice_stats(self):
+        """[(entry, crash rate, episodes)] of this worker's bank."""
+        return [((os.path.basename(f) + ('_m' if m else '') + ('_r' if v else '')), float(c), int(n))
+                for (f, m, v), c, n in zip(self.bank, self.crash_rate, self.episodes)]
+
     def _pick_entry(self, r):
+        if self.practice and r.uniform() < self.practice:
+            return int(r.choice(len(self.bank), p=self.crash_rate / self.crash_rate.sum()))
         if not self.fam_weights:
             return int(r.integers(len(self.bank)))
         if self._fam_idx is None:
@@ -154,9 +172,10 @@ class RaceEnvV2(gym.Env):
         self._seed = None
         r = self.np_random
         if self.focus is not None and r.uniform() < self.focus_share:
-            self.track = self._track(self.focus)
+            self._entry, self.track = None, self._track(self.focus)
         else:
-            self.track = self._track(self.bank[self._pick_entry(r)])
+            self._entry = self._pick_entry(r)
+            self.track = self._track(self.bank[self._entry])
         model = self.fixed_model if self.fixed_model is not None else (
             V.MODEL_EMPIRICAL if r.uniform() < self.empirical_share else V.MODEL_TWIN)
         self.params = V.sample_params(r, model, self.randomize)
@@ -385,6 +404,10 @@ class RaceEnvV2(gym.Env):
         obs = self._observe(snap[0], snap[1], snap[2], snap[3], yaw_rate)
         terminated = crash
         truncated = (not crash) and (self.laps >= self.max_laps or self.steps >= self.max_steps)
+        if self.practice and self._entry is not None and (terminated or truncated):
+            self.crash_rate[self._entry] += PRACTICE_RATE * (crash - self.crash_rate[self._entry])
+            self.crash_rate[self._entry] = max(self.crash_rate[self._entry], 0.01)
+            self.episodes[self._entry] += 1
         info = dict(self._info_base(), wall=wall, slide=slide, spin=spin, stall=stall, power=power, crash=crash, laps=self.laps,
                     lap_times=list(self.lap_times), s=float(s), ey=float(ey), speed=c.speed, sim_time=c.t,
                     steer_cmd=steer_cmd, thr_cmd=thr_cmd, shield=shielded, demand_ratio=ratio,

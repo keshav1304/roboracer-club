@@ -12,6 +12,8 @@ the same conditions as Rubi's gate G1. Groups:
   val_<family>   one family's: val_concave and val_hairpin are the first run's (200 and 100 entries),
                  val_concave_styled and val_hairpin_styled the restyled walls' (160 and 60)
   hard  our 40 hard tracks as generated (hard_tracks.py)
+  val_concave_dead, val_hairpin_dead   tracks with dead ends (100 and 60 entries), not part of val
+  real  ICRA 2026 and IROS 2026 as raced, mirrored, reversed and both (8 entries)
   icra, iros_2026   the gym copies of the ICRA 2026 and IROS 2026 tracks, never trained on
 Ranking (on the first group): clean entries, then metres driven before any crash, then mean flying lap
 relative to the teacher's lap on the same entry. Clearance is the closest any of 8 points on the car's outline
@@ -106,6 +108,8 @@ def group_entries(name):
     if name == 'hard':
         import hard_tracks as H
         return [(H.ensure_hard(f, i), False, False) for f, i in H.hard_specs()]
+    if name == 'real':
+        return [(T.KNOWN[t], m, r) for t in ('icra', 'iros_2026') for m in (False, True) for r in (False, True)]
     if name in T.KNOWN:
         return [(T.KNOWN[name], False, False)]
     raise ValueError(name)
@@ -163,12 +167,17 @@ if __name__ == '__main__':
             print(f'{name:52s} {s["clean"]:3d}/{s["n"]:<3d} {w["wall"]:3d}/{w["slide"]}/{w["spin"]}/{w["stall"]}/{w["power"]:<22d}'
                   f' {s["progress_m"]:8.0f}   {lap:>9s}     {s["min_clear"]:.2f} / {s["med_clear"]:.2f} m')
     if a.jitter:
-        groups_val = [g for g in groups if g.startswith('val')]
-        print(f'\n== clean per jittered repeat, summed over {groups_val} (spread = how much is luck)')
-        for c in ckpts:
-            per = [sum(r['clean'] for r in rows if r['ckpt'] == c and r['jitter'] == j and r['group'] in groups_val)
-                   for j in range(1, a.jitter + 1)]
-            print(f'{os.path.relpath(c, HERE):52s} {per}  mean {np.mean(per):.1f}')
+        sets = [('validation', [g for g in groups if g.startswith('val') and not g.endswith('_dead')]),
+                ('dead ends', [g for g in groups if g.endswith('_dead')])]
+        sets += [(g, [g]) for g in groups if not g.startswith('val')]
+        for title, gs in sets:
+            part = [r for r in rows if r['group'] in gs]
+            if not part:
+                continue
+            print(f'\n== {title}: clean per jittered repeat, of {len(part) // len(ckpts) // a.jitter} (spread = how much is luck)')
+            for c in ckpts:
+                per = [sum(r['clean'] for r in part if r['ckpt'] == c and r['jitter'] == j) for j in range(1, a.jitter + 1)]
+                print(f'{os.path.relpath(c, HERE):52s} {per}  mean {np.mean(per):.1f}')
     if a.out:
         with open(a.out, 'w') as f:
             json.dump({'summary': summary, 'rows': rows}, f, indent=1)

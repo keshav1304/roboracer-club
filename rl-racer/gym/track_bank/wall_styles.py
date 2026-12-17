@@ -19,6 +19,9 @@ path and its corridor (the free space the generator promises) and only ever adds
                  THIN_LO become all line, thicker ones keep more of their shape, so a wall that thickens ends in a
                  loop (one end a line, the other a loop: a teardrop). At a wall's tip the line stops abruptly.
 
+  dead ends      only when asked for (the *_dead families): a lane that seems to carry straight on where the road
+                 turns off, narrowing to nothing, like the pocket on ICRA 2026. See dead_end below.
+
 Every change is checked for shortcuts: a bend's added floor stays at least GAP from any other part of the track,
 and every wall must still be exactly one piece afterwards (a way through a wall cuts it in two or removes it).
 Thinned walls that fail are put back; a corner that fails is shrunk or dropped.
@@ -58,6 +61,16 @@ THIN_MIN_AREA = 1.0             # m^2; smaller patches of thin wall (bumps on th
 THIN_MIN_LEN = 1.0              # m; shorter centre lines are left alone
 JOIN = 1.0                      # m over which a line widens back into the thick wall it joins
 SPECK = 0.15                    # m^2; smaller scraps of wall left in open floor are removed
+DEAD_MIN_TURN = 50.0            # degrees; only bends at least this tight get a dead end
+DEAD_SHARE = 0.5                # chance such a bend gets one (every track gets at least one if any fits)
+DEAD_DEPTH = (2.0, 6.0)         # m it runs past the road's outer wall (ICRA 2026's is about 4 m)
+DEAD_MIN_DEPTH = 1.5            # m; a shorter one is not worth having and is dropped
+DEAD_YAW = 20.0                 # degrees; the most it points away from the lane it seems to continue
+DEAD_BEND = 0.15                # the most its axis bows sideways, as a share of its length
+DEAD_MOUTH = (0.8, 1.4)         # its width where it leaves the road, as a share of the lane's
+DEAD_TIP = (0.05, 0.35)         # m; half its width at the far end
+DEAD_TAPER = (0.6, 1.6)         # how it narrows: 1 in a straight line, below 1 late, above 1 early
+DEAD_MARGIN = 8.0               # m of map around a track with dead ends
 SEP = 3.0                       # m along the track: closer than this is the same part of the track
 MARGIN = 4.5                    # m of map around the track, room for bulges
 
@@ -190,6 +203,58 @@ def corner_point(xy, w, k, idx, sign, p, depth):
     if i2 - i1 < 2:
         return None
     return np.vstack([arc[i1:i2 + 1], P[None]]), span
+
+
+def dead_end(xy, w, idx, side, rng, shrink=1.0):
+    """A dead end at a bend: (polygon of the free space, its depth past the road's outer wall in metres). It starts as
+    wide as the lane where the bend starts (side 0) and carries on roughly the way the lane was going, narrowing to its
+    tip once it has left the road. Side 1 does the same from the bend's far end, so the car meets it when the track is run in reverse."""
+    i = int(idx[5] if side == 0 else idx[-6])                              # bends() adds 5 points on each side
+    d = tangents(xy)[i] * (1 if side == 0 else -1)
+    yaw = math.radians(rng.uniform(-DEAD_YAW, DEAD_YAW))
+    d = np.array([d[0] * math.cos(yaw) - d[1] * math.sin(yaw), d[0] * math.sin(yaw) + d[1] * math.cos(yaw)])
+    nrm = np.array([-d[1], d[0]])
+    reach = np.arange(0.0, 6.0, 0.05)                                      # where that line leaves the road
+    gap = np.linalg.norm((xy[i] + reach[:, None] * d)[:, None, :] - xy[idx][None], axis=2) - w[idx][None] / 2
+    out = np.flatnonzero(gap.min(1) > 0)
+    if not len(out):
+        return None
+    depth = rng.uniform(*DEAD_DEPTH) * shrink
+    L = float(reach[out[0]]) + depth
+    s = np.linspace(0, 1, 60)
+    past = np.clip((s * L - float(reach[out[0]])) / depth, 0, 1)           # 0 on the road, 1 at the tip
+    half0, half1 = 0.5 * w[i], rng.uniform(*DEAD_TIP)
+    mouth = half0 * rng.uniform(*DEAD_MOUTH)
+    half = np.where(past > 0, half1 + (mouth - half1) * (1 - past) ** rng.uniform(*DEAD_TAPER),
+                    half0 + (mouth - half0) * s * L / max(float(reach[out[0]]), 1e-6))
+    axis = xy[i] + s[:, None] * L * d + (rng.uniform(-DEAD_BEND, DEAD_BEND) * L * s ** 2)[:, None] * nrm
+    return np.vstack([axis + half[:, None] * nrm, (axis - half[:, None] * nrm)[::-1]]), depth
+
+
+def add_dead_ends(g, xy, w, free, lab, rng):
+    """Dead ends at some of the track's bends: (free mask, labels, depths of those that fit)."""
+    n, depths = len(xy), []
+    todo = [b for b in bends(xy) if b[2] >= DEAD_MIN_TURN]
+    todo = [todo[j] for j in rng.permutation(len(todo))]
+    want = max(1, int((rng.random(len(todo)) < DEAD_SHARE).sum()))
+    for idx, _, _ in todo:
+        if len(depths) >= want:
+            break
+        clear = ndimage.distance_transform_edt(~far_from(lab, idx, n)) * RES   # m to any other part of the track
+        side = int(rng.integers(2))
+        for t in range(16):                                                # other shapes first, then shorter ones
+            res = dead_end(xy, w, idx, (side + t // 2) % 2, rng, (1.0, 0.8, 0.6, 0.4)[t // 4])
+            if res is None or res[1] < DEAD_MIN_DEPTH:
+                continue
+            add = fill(g, res[0]) & ~free
+            edge = add[0].any() or add[-1].any() or add[:, 0].any() or add[:, -1].any()
+            if add.any() and not edge and clear[add].min() >= GAP and walls_sound(free, free | add):
+                free = free | add
+                _, (ir, ic) = ndimage.distance_transform_edt(lab < 0, return_indices=True)
+                lab[add] = lab[ir[add], ic[add]]
+                depths.append(res[1])
+                break
+    return free, lab, depths
 
 
 def outer_side(g, xy, w, span, sign, mask):
@@ -371,11 +436,12 @@ def walls_sound(before, after):
     return True
 
 
-def style_walls(xy, w, rng):
+def style_walls(xy, w, rng, dead_rng=None):
     """(free mask, Grid, info) for the path xy (every 0.1 m) with widths w. Thin walls are cut to lines first, on
-    the corridor's own walls, then the bends' outer walls are reshaped around them."""
+    the corridor's own walls, then the bends' outer walls are reshaped around them. With dead_rng, dead ends are added
+    last, from their own generator, so the rest of the track matches its twin without them."""
     n = len(xy)
-    g = Grid(xy, w)
+    g = Grid(xy, w, MARGIN if dead_rng is None else DEAD_MARGIN)
     base = corridor(g, xy, w)
     lab = np.full(base.shape, -1, np.int32)
     r, c, v = label_points(g, base, np.arange(n), xy)
@@ -423,6 +489,9 @@ def style_walls(xy, w, rng):
             p, q = p / 2, q / 2
         else:
             info['dropped'] += 1
+    if dead_rng is not None:
+        free, lab, depths = add_dead_ends(g, xy, w, free, lab, dead_rng)
+        info['dead_ends'] = len(depths)
     # clean-up: each pixel takes the majority of its 5 x 5 neighbourhood, which removes one- and two-pixel nicks
     # and spikes (from stamping the corridor's discs and from where lines join walls) but keeps real corners and
     # line walls (3 px and up); kept only if no wall broke
@@ -451,29 +520,32 @@ def write_styled(out_dir, name, xy, w, free, g):
 # ---- styled tracks on disk ---------------------------------------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.environ.get('STYLED_TRACK_CACHE', os.path.join(HERE, 'styled_tracks_cache'))
+DEAD_SEED = {'concave': 15487469, 'hairpin': 32452867}                   # the dead ends' own seeds
 STYLE_SEED = {'concave': 7919, 'hairpin': 104729}                        # wall styles' own seeds, per family
 
 
-def styled_name(family, i):
-    return f'{family}_styled_{i:04d}'
+def styled_name(family, i, dead=False):
+    return f'{family}_{"dead" if dead else "styled"}_{i:04d}'
 
 
-def build_styled(family, i):
-    """(path, widths, free mask, Grid, info) for layout i of a family ('concave' or 'hairpin'), walls restyled."""
+def build_styled(family, i, dead=False):
+    """(path, widths, free mask, Grid, info) for layout i of a family ('concave' or 'hairpin'), walls restyled, and
+    with dead ends added if `dead`."""
     if family == 'concave':
         from concave_tracks import build_concave as build
     else:
         from hairpin_tracks import build_hairpin as build
     xy, w, _ = build(i)
-    free, g, info = style_walls(xy, w, np.random.default_rng(STYLE_SEED[family] * (i + 1) + 3))
+    free, g, info = style_walls(xy, w, np.random.default_rng(STYLE_SEED[family] * (i + 1) + 3),
+                                np.random.default_rng(DEAD_SEED[family] * (i + 1) + 5) if dead else None)
     return xy, w, free, g, info
 
 
-def ensure_styled(family, i):
-    name = styled_name(family, i)
+def ensure_styled(family, i, dead=False):
+    name = styled_name(family, i, dead)
     folder = os.path.join(CACHE, name)
     if not os.path.isfile(os.path.join(folder, f'{name}_centerline.csv')):
-        xy, w, free, g, info = build_styled(family, i)
+        xy, w, free, g, info = build_styled(family, i, dead)
         write_styled(folder, name, xy, w, free, g)
         with open(os.path.join(folder, 'style.txt'), 'w') as f:
             f.write(' '.join(f'{k}={int(v)}' for k, v in info.items()) + '\n')

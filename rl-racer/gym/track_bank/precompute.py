@@ -3,6 +3,7 @@ check the teacher at the cloning speed drives every entry cleanly, since that is
 
   python track_bank/precompute.py                  # every bank.py entry (1200 training + 520 validation)
   python track_bank/precompute.py --speed 0.72 --procs 12
+  python track_bank/precompute.py --dead-ends 0.4  # also the tracks with dead ends (training share, and validation)
 
 Teacher lines are cached in env_v2/tracks/generated/teacher under each track's name and point count. If a
 generator or wall_styles.py changes, delete that folder, or a track with an unchanged point count reuses a stale
@@ -44,10 +45,15 @@ if __name__ == '__main__':
     ap.add_argument('--laps', type=int, default=3)
     ap.add_argument('--procs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--dead-ends', type=float, default=0.0)
     a = ap.parse_args()
     t = time.time()
     tr, va = B.train_entries(), B.val_entries()                           # also builds any missing tracks
     groups = [('train', tr[:a.limit] if a.limit else tr), ('val', va[:a.limit] if a.limit else va)]
+    if a.dead_ends:
+        new = [e for e in B.train_entries(dead=a.dead_ends) if '_dead_' in e[0]]
+        val = B.val_entries(list(B.DEAD_VAL))
+        groups += [('train_dead', new[:a.limit] if a.limit else new), ('val_dead', val[:a.limit] if a.limit else val)]
     ok = True
     report = {}
     with Pool(a.procs) as pool:
@@ -57,7 +63,7 @@ if __name__ == '__main__':
             report[g] = {'n': len(res), 'clean': len(res) - len(bad), 'failed': bad}
             print(f'{g}: teacher at {a.speed:.0%} speed clean on {len(res) - len(bad)}/{len(res)} entries'
                   + (f'; failed: {bad}' if bad else ''), flush=True)
-            ok &= not bad or g != 'train'
+            ok &= not bad or not g.startswith('train')
     with open(os.path.join(HERE, 'precompute_report.json'), 'w') as f:
         json.dump(report, f, indent=1)
     print(f'done in {(time.time() - t) / 60:.1f} min', flush=True)

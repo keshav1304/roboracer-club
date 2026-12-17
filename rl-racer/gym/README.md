@@ -36,7 +36,7 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | [media/](media/) | | replay of the AutoDRIVE runs and training curves |
 | [env_v2/](env_v2/) | Rubi | the end to end env. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
-| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `notes/` says what each run changed and why |
+| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares four versions of it overnight, `notes/` says what each run changed and why |
 | [runpod/](runpod/) | | Dockerfile and launch script for training env_v2 on a RunPod CPU pod |
 | [deploy/rl_deploy_node_v2.py](deploy/rl_deploy_node_v2.py), [deploy/probe/](deploy/probe/) | | the node for env_v2 policies, and short AutoDRIVE tests that measure what env_v2 still guesses |
 
