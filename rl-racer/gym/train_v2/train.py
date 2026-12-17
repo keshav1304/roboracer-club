@@ -49,7 +49,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))                 # ban
 import torch                                                            # noqa: E402
 from stable_baselines3 import PPO                                       # noqa: E402
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback  # noqa: E402
-from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize  # noqa: E402
+from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecMonitor, VecNormalize  # noqa: E402
 
 import bank as B                                                        # noqa: E402
 import contract as C                                                    # noqa: E402
@@ -328,6 +328,8 @@ if __name__ == '__main__':
     ap.add_argument('--steps', type=int, default=40_000_000)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument('--one-process', action='store_true', help='all workers\' simulators in this process, one after '
+                    'another. Same result. Slower for one run, but takes one core, so many runs fit side by side')
     ap.add_argument('--preset', choices=sorted(PRESETS), default='e2e_v2')
     ap.add_argument('--cfg', default='{}', help='JSON of make_env overrides on top of the preset')
     ap.add_argument('--bank', choices=('varied', 'smooth'), default='varied',
@@ -388,7 +390,7 @@ if __name__ == '__main__':
         print(f'bank: {sum(map(len, parts))} training entries ({", ".join(B.FAMILIES)}), '
               f'{[len(p) for p in parts]} per worker', flush=True)
 
-    vec = VecMonitor(SubprocVecEnv([factory(1000 * a.seed + i, cfg, parts[i]) for i in range(a.workers)]))
+    vec = VecMonitor((DummyVecEnv if a.one_process else SubprocVecEnv)([factory(1000 * a.seed + i, cfg, parts[i]) for i in range(a.workers)]))
     if a.norm_reward:
         stats = os.path.join(os.path.dirname(a.resume), 'vecnormalize.pkl') if a.resume else ''
         if stats and os.path.isfile(stats):

@@ -57,6 +57,25 @@ PRACTICE_RATE = 0.2           # weight of the newest episode in a track's runnin
 STALL_SPEED, STALL_TIME, STALL_GRACE = 0.3, 1.0, 2.0
 
 
+TRACKS = {}    # {entry: track with its teacher}, filled by preload() and used by every environment made in this process
+
+
+def load_track(entry):
+    folder, mirror, reverse = entry
+    if os.path.basename(folder).startswith('gen'):
+        T.ensure_generated(int(os.path.basename(folder)[3:]))
+    tr = T.RaceTrack(folder, mirror=mirror, reverse=reverse)
+    tr.teacher = Teacher(tr, cache_dir=os.path.join(T.GEN_DIR, 'teacher'))
+    return tr
+
+
+def preload(entries):
+    """Load tracks once for several trainings: processes forked after this share them in memory (train_many.py).
+    Within a process, no two environments may have an entry in common, as a track's teacher has state."""
+    for e in entries:
+        TRACKS[tuple(e)] = load_track(tuple(e))
+
+
 class RaceEnvV2(gym.Env):
     metadata = {'render_modes': []}
 
@@ -126,12 +145,7 @@ class RaceEnvV2(gym.Env):
     # ---- setup ---------------------------------------------------------------------------------
     def _track(self, entry):
         if entry not in self._cache:
-            folder, mirror, reverse = entry
-            if os.path.basename(folder).startswith('gen'):
-                T.ensure_generated(int(os.path.basename(folder)[3:]))
-            tr = T.RaceTrack(folder, mirror=mirror, reverse=reverse)
-            tr.teacher = Teacher(tr, cache_dir=os.path.join(T.GEN_DIR, 'teacher'))
-            self._cache[entry] = tr
+            self._cache[entry] = TRACKS.get(entry) or load_track(entry)
         return self._cache[entry]
 
     def set_shaping(self, k: float):

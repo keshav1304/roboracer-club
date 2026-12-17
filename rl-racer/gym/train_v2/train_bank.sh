@@ -38,10 +38,14 @@ log() { echo "[$(date '+%H:%M:%S')] $*" | tee -a "$LOGS/summary.log"; }
 train() {
   n=${TAG}_s$1
   [ -f "$RUNS/$n/final.zip" ] && { log "$n already done, skipping"; return; }
-  log "train: $n, $W workers, $STEPS steps"
-  if $PY -u train_v2/train.py --name "$n" --seed "$1" --steps "$STEPS" --workers "$W" --bc-steps $BC --bc-speed 0.85 \
+  set -- --name "$n" --seed "$1" --steps "$STEPS" --workers "$W" --bc-steps $BC --bc-speed 0.85 \
     --shaping 2.0 --shaping-until $SHUNTIL --n-steps 2048 --ckpt $CK --cfg "$CFG" --n-epochs 10 \
-    --norm-reward --ema 0.995 --lr-hold 0.2 --lr-end 0.02 --dead-ends "${DEAD:-0}" --practice "${PRACTICE:-0}" $EXTRA > "$LOGS/$n.log" 2>&1
+    --norm-reward --ema 0.995 --lr-hold 0.2 --lr-end 0.02 --dead-ends "${DEAD:-0}" --practice "${PRACTICE:-0}" $EXTRA
+  if [ -n "${COMMANDS:-}" ]; then                                       # for train_many.py: write it down, run it later
+    printf '%s\0' "$LOGS/$n.log" "$@" >> "$COMMANDS"; printf '\0' >> "$COMMANDS"; return
+  fi
+  log "train: $n, $W workers, $STEPS steps"
+  if $PY -u train_v2/train.py "$@" > "$LOGS/$n.log" 2>&1
   then log "$n $(tail -1 "$LOGS/$n.log")"; else log "$n FAILED, see $LOGS/$n.log"; fi
 }
 pids=""
