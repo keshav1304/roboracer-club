@@ -8,12 +8,14 @@ simulator connects to its own port on the container.
 ## Two-stage training (current)
 
 Both scripts run `launch.bash` with 6 headless simulators and append to `logs/training_console.log`.
+They need all six simulator builds listed in `launch.local.bash`, in the order given in
+`launch.local.example.bash` (the scripts pick builds by position in that list).
 Run them from PowerShell with Git Bash:
 
 | Script | What it does |
 | --- | --- |
 | `scripts/train_stage1_centerline.bash` | Stage 1: a fresh model (or the model given as argument) follows the centre line strictly on 5 tracks (`--reward centerline --max-ey 0.4`). Result: `ppo_20261215_030127` |
-| `scripts/train_stage2.bash [model.zip]` | Stage 2: continues a model with the `lap_time` reward and no centre line (track none) on 6 tracks, including CDC 2024. Defaults to `ppo_20261215_030127/final.zip`. Latest: `ppo_20261215_183014` |
+| `scripts/train_stage2.bash [model.zip]` | Stage 2: continues a model with the `lap_time` reward and no centre line (track none) on 6 tracks, including CDC 2024. Defaults to `models/ppo_20261215_183014/final.zip`, the latest stage 2 model (the only one committed) |
 
 Pass the model to continue from, e.g. `& 'C:\Program Files\Git\bin\bash.exe' scripts/train_stage2.bash models/ppo_20261215_183014/final.zip`.
 Stop with `docker stop -t 60 autodrive-ppo-job` (saves `final.zip`), then close the simulators.
