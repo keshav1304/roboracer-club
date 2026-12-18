@@ -1,11 +1,13 @@
 # Deploy, running a policy in AutoDRIVE
 
-Owner Rishabh. This folder is a working starting point, the exact node and policy that ran 10 clean laps on the ICRA 2026 track at 11.52 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
+Owner Rishabh. The node that runs an env_v2 policy in AutoDRIVE; `rl_policy_v2_margin_s1_27M.npz` ran 10 clean laps on the ICRA 2026 track with it at 11.24 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
 
 | File | What it is |
 |---|---|
-| `rl_policy_P5.npz` | the P5 policy. Network weights, the race line it drives on, and every constant the node needs. numpy only, no torch |
-| `rl_deploy_node.py` | ROS 2 node that runs it. LiDAR and odometry in, steering and throttle commands out, at 20 Hz on the simulator clock |
+| `rl_deploy_node_v2.py` | ROS 2 node that runs a policy file from `../policies/` (or `../train_v2/export_policy.py`). LiDAR and odometry in, steering and throttle commands out, at 20 Hz on the simulator clock. numpy only, no torch |
+| `icra_club_line.npz` | the club line on the ICRA 2026 track with the pure pursuit speed plan (x1.15), for the probes and `../env_v2/validate_v2.py` |
+| `probe/` | short scripted AutoDRIVE tests that measure what env_v2 still guesses, and their analysis |
+| `tools/physics_test_node.py` | the node with extra physics logging |
 | `tools/status.py` | prints the car's pose, speed, laps and collision count once. Quick check that the bridge is talking |
 | `tools/reset.py` | zeroes both commands and puts the car back at the spawn (`--stop-only` just stops it) |
 
@@ -13,7 +15,7 @@ Owner Rishabh. This folder is a working starting point, the exact node and polic
 
 The simulator and the ROS 2 container are set up as in [roboracer-sim-competitions/icra-2026](../../../roboracer-sim-competitions/icra-2026/README.md), with two differences.
 1. Download `autodrive_simulator_compete_...zip` from the same release page. All our results are from the compete build, and several builds spawn at the same point, so it is easy to have the wrong one open.
-2. Start only the bridge, not `race.launch.py`. That launch file also starts the club's pure pursuit node, which would send commands at the same time as this node. Mount this folder into the container so the node and the policy file are inside it.
+2. Start only the bridge, not `race.launch.py`. That launch file also starts the club's pure pursuit node, which would send commands at the same time as this node. Mount this folder into the container so the node is inside it, and copy the policy file into it.
 
 ```bash
 cd roboracer-sim-competitions/icra-2026
@@ -35,14 +37,14 @@ source /opt/ros/humble/setup.bash && cd /rl
 
 ```bash
 python3 tools/status.py                       # should print pos=(0.80,3.16) ... at the spawn
-python3 rl_deploy_node.py rl_policy_P5.npz --base-only --laps 1 --tag base
+cp ../policies/rl_policy_v2_margin_s1_27M.npz .   # (on the host) the policy file has to be in this folder
+python3 rl_deploy_node_v2.py rl_policy_v2_margin_s1_27M.npz --laps 3 --tag margin
 python3 tools/reset.py
-python3 rl_deploy_node.py rl_policy_P5.npz --laps 3 --tag p5
 ```
 
-`--base-only` drives pure pursuit on the club line with the policy switched off, which is the easiest way to check topics, units and timing. The speed plan inside the P5 file is already 1.15 times the base plan, so expect flying laps of about 12.7 s, the pure pursuit result in [RESULTS.md](../RESULTS.md). With the policy expect about 11.5 s, no wall contacts, and the grip shield coasting about 15 steps a lap. Lap 1 starts from standstill and is slower.
+With that policy expect flying laps of about 11.2 s and no wall contacts. Lap 1 starts from standstill and is slower. `--grip-shield` adds the grip shield (v2 policies are trained without it), `--power-limit A` caps throttle while speed x yaw rate is above A m/s², `--max-contacts` sets how many wall contacts stop the run (2).
 
-The node stops on its own after `--laps` laps or 2 wall contacts, and on Ctrl-C it sends zero throttle and steering before exiting. Every control step is saved to `rl_run_TAG.npz` (`--log-dir` to put it elsewhere).
+The node stops on its own after `--laps` laps or `--max-contacts` wall contacts, and on Ctrl-C it sends zero throttle and steering before exiting. Every control step is saved to `rl_run_TAG.npz` (`--log-dir` to put it elsewhere), and the last line it prints counts late steps.
 
 ## Topics
 
@@ -57,17 +59,7 @@ The node stops on its own after `--laps` laps or 2 wall contacts, and on Ctrl-C 
 
 ## What happens every control step
 
-```text
-P = dict(np.load('rl_policy_P5.npz'))
-obs = [108 LiDAR bins / 10 m] + [speed / 8, last steering command sent] + [base steering, base throttle]
-act = two tanh layers (w1, w2) then w3, clipped to [-1, 1]      # actor(obs) in the node
-sent = clip(base + [P['steer_residual'], P['residual']] * act, -1, 1)    # steer_residual is 0 for P5
-throttle_command = (sent[1] + 1) / 2 * P['max_throttle']
-steering_command = sent[0]
-then the grip shield may set throttle_command to 0
-```
-
-`base` is pure pursuit on `P['ref_xy']` at the planned speeds `P['ref_v']` (`base_action` in the node). It must match the training env exactly, so if you rewrite the node, compare your observations with the env's `build_observation` on the same inputs.
+The observation and action contract is in the node's docstring and in `../env_v2/contract.py`: 108 LiDAR bins (plus 108 min-pooled bins and an optional short memory, depending on the policy file's `obs_version`), speed, the last commands, yaw rate and two accelerations in; steering scaled by the steering envelope at the current speed, and throttle 0 to 0.32 (or 0, which brakes all four wheels), out. If you rewrite the node, compare its observations with `contract.build_observation` on the same inputs; the memory test in `../env_v2/test_v2.py` does this for the node's own copy.
 
 ## Pitfalls we hit
 
@@ -82,6 +74,6 @@ then the grip shield may set throttle_command to 0
 
 ## Log columns
 
-`rl_run_TAG.npz` has `rows` and `cols`. Columns are `t` (wall s), `sim_t` (simulator s), `x`, `y`, `yaw`, `v`, `base_steer`, `base_thr`, `act_steer`, `act_thr` (raw policy output), `steer_cmd`, `thr_cmd` (what was sent) and `col` (collision counter, -1 before the first message).
+`rl_run_TAG.npz` has `rows` and `cols`. Columns are `t` (wall s), `sim_t` (simulator s), `x`, `y`, `yaw`, `v`, `yaw_rate`, `act_steer`, `act_thr` (raw policy output), `steer_cmd`, `thr_cmd` (what was sent) and `col` (collision counter, -1 before the first message).
 
-To make your own policy file, see `../train/export_policy.py`. Why the shield and the throttle-only setup exist is in `../env/AUTODRIVE_PHYSICS.md`.
+To make your own policy file, see `../train_v2/export_policy.py`. The AutoDRIVE limits behind the envelope, the shield and the power limit are in `../env_v2/AUTODRIVE_PHYSICS.md`.

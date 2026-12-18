@@ -1,6 +1,6 @@
 # What the AutoDRIVE car can and cannot do
 
-Every number in `race_env.py` comes from the AutoDRIVE source or from our own runs in the ICRA 2026 build (19 logged runs, timed on the simulator clock). This page lists the limits that broke our early policies, with the evidence, so nobody has to find them again by crashing.
+Written for the first gym, `race_env.py` (removed on 2026-12-18, on `main` up to commit c49e889); env_v2 carries the same limits, and its own checks are `validate_v2.py` and `test_v2.py`. Every number in `race_env.py` comes from the AutoDRIVE source or from our own runs in the ICRA 2026 build (19 logged runs, timed on the simulator clock). This page lists the limits that broke our early policies, with the evidence, so nobody has to find them again by crashing.
 
 The short version. RL drives right at whatever limit the gym gives it. Away from the limit, gym and AutoDRIVE can disagree a lot and nothing bad happens. At the limit, every small difference turns into a crash. So the job of the env is to get the limit right.
 
@@ -52,7 +52,7 @@ The deploy node and the env share one safety rule. When the commanded lateral de
 
 ## 7. How close the gym is now
 
-`validate_vs_autodrive.py` drives the same drivers in the gym the way they ran in AutoDRIVE.
+`validate_vs_autodrive.py` (first gym) drove the same drivers in the gym the way they ran in AutoDRIVE.
 
 | Driver | Gym (nominal) | AutoDRIVE |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 Run from rl-racer/gym/env_v2:  python calibrate.py            (prints a table, no map needed)
 test_vehicle.py asserts the same numbers within tolerances. The AutoDRIVE column is
-../env/AUTODRIVE_PHYSICS.md (ICRA 2026 compete build, simulator clock).
+AUTODRIVE_PHYSICS.md (ICRA 2026 compete build, simulator clock).
 """
 from __future__ import annotations
 

@@ -8,7 +8,7 @@ throttle_command is 0..MAX_THROTTLE. Inside the physics everything is SI (m, s, 
 
 Sources. AutoDRIVE source, branch AutoDRIVE-Simulator, Assets/Prefabs/F1TENTH/F1TENTH.prefab,
 Assets/Scripts/VehicleController.cs and Assets/Scenes/F1TENTH - Sim Racing.unity (read 2026-11-01),
-plus the club's AutoDRIVE logs summarised in ../env/AUTODRIVE_PHYSICS.md.
+plus the club's AutoDRIVE logs summarised in AUTODRIVE_PHYSICS.md.
 """
 from __future__ import annotations
 

@@ -1,12 +1,13 @@
 """Drive the AutoDRIVE car with an env_v2 policy (train_v2/export_policy.py). Needs numpy and ROS 2 only.
 
   python3 rl_deploy_node_v2.py rl_policy_v2.npz --laps 3 --tag first_try
-  --grip-shield    add P5's grip shield (off by default: v2 policies are trained without it)
+  --grip-shield    add the grip shield (coast while a corner asks for more grip than the car has; off by default:
+                   v2 policies are trained without it)
   --no-envelope    send the raw action as steering (only for policies trained with use_envelope False)
   --power-limit A  while speed x yaw rate > A m/s^2, throttle may not exceed the value that holds the current speed
                    (no extra drive force mid-corner, never 0 so the wheels do not brake). Off by default
 
-Same loop as rl_deploy_node.py (every 50 ms of SIMULATOR time, watchdog, zeros on exit, log), with the
+One step every 50 ms of SIMULATOR time, with a watchdog, zero commands on exit and a log, and the
 v2 contract from the .npz:
   observation  108 LiDAR bins, speed / 8, last steering command, last throttle action, yaw rate / 4 (from the
                change of odometry yaw over the last control step), two accelerations / 10 (from odometry speed)
@@ -40,7 +41,7 @@ ap.add_argument('--power-limit', type=float, default=0.0)
 ap.add_argument('--log-dir', default='.')
 a = ap.parse_args()
 P = dict(np.load(a.policy))
-assert int(P.get('obs_version', 1)) in (2, 3, 4), 'this node runs env_v2 policies; use rl_deploy_node.py for P5'
+assert int(P.get('obs_version', 1)) in (2, 3, 4), 'this node runs env_v2 policies only'
 POOL = str(P.get('scan_pool', 'mean'))              # run11: 'meanmin' (obs v3) adds 108 min-pooled bins
 MEMORY = [int(k) for k in P.get('memory_offsets', ())]   # obs v4: past scans, this many control steps back
 HZ, DT = float(P['control_hz']), 1.0 / float(P['control_hz'])

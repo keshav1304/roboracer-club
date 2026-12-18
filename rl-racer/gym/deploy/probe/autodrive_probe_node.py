@@ -4,7 +4,7 @@
   python3 probe/autodrive_probe_node.py --test all
   python3 probe/analyze_probe.py probe_*.npz                               (on any machine, numpy only)
 
-Between tests the car drives the club line with pure pursuit at 0.9 x its plan (the P5 file's line), so
+Between tests the car drives the club line with pure pursuit at 0.9 x its plan (icra_club_line.npz), so
 nothing here needs a new map. Each test is a short scripted command pattern started at a fixed place on
 the line, logged at every odometry message on the simulator clock.
 

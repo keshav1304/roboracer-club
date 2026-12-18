@@ -1,7 +1,7 @@
 """Vehicle physics for env_v2. Two models of the same AutoDRIVE car, trained on together.
 
 MODEL_TWIN, a physics model built from AutoDRIVE's own source, with the free numbers fitted to our logs.
-MODEL_EMPIRICAL, the KS + slide model of ../env/race_env.py (the one P5 was validated on), ported as is.
+MODEL_EMPIRICAL, the KS + slide model of the first gym's race_env.py (on main up to c49e889), ported as is.
 A policy has to drive both, so it cannot exploit a mistake that only one of them makes.
 
 The twin, in one paragraph. AutoDRIVE's F1TENTH is a Unity car with four WheelColliders. Every tyre force
@@ -68,7 +68,7 @@ SLIDE_SLIP = 4.0              # a tyre counts as sliding past 4 x its extremum s
 NAMES = ['model', 'mu', 'sy', 'ext_s', 'ext_v', 'asy_s', 'asy_v', 'g_lo', 'd1', 'd2', 'k_us', 'k_couple',
          'xpeak', 'a_drive', 'a_eb', 'a_brake', 'k_servo', 'v_per_thr', 'drag', 'ang_drag', 'm', 'iz', 'lf',
          'lr', 'h', 'steer_rate', 'delay_s', 'delay_t', 'max_steer',
-         # empirical model only (../env/race_env.py names)
+         # empirical model only (race_env.py (first gym) names)
          'e_a_hi', 'e_a_lo', 'e_d1', 'e_d2', 'e_slide_trig', 'e_a_slide', 'e_turn_drag', 'e_a_up', 'e_coast',
          'e_coast_zero', 'e_k_speed', 'e_v_per_thr',
          'rear_grip', 'front_peak']
@@ -119,7 +119,7 @@ DR_RANGES = dict(
     drag=(0.26, 0.285), m=(3.40, 3.55),
     # lag: wide on purpose, this is what broke policies in AutoDRIVE
     steer_rate=(math.radians(170.0), math.radians(195.0)), delay_s=(0.020, 0.050), delay_t=(0.020, 0.060),
-    # the empirical model's own band (../env/race_env.py)
+    # the empirical model's own band (race_env.py (first gym))
     e_a_hi=(10.1, 10.7), e_a_lo=(7.0, 8.5), e_d1=(math.radians(13.0), math.radians(15.0)),
     e_slide_trig=(0.06, 0.10), e_a_slide=(4.0, 5.5), e_turn_drag=(2.0, 4.0), e_a_up=(4.25, 5.15),
 )
@@ -141,7 +141,7 @@ def sample_params(rng: np.random.Generator, model: int = MODEL_TWIN, randomize: 
     p[IDX['e_d2']] = p[IDX['e_d1']] + math.radians(rng.uniform(3.5, 4.5))
     shift = rng.uniform(-0.006, 0.006)                         # centre of mass a few mm off centre
     p[IDX['lf']], p[IDX['lr']] = NOMINAL['lf'] + shift, NOMINAL['lr'] - shift
-    f = rng.uniform(0.9, 1.1)                                  # empirical coasting, as in ../env/race_env.py
+    f = rng.uniform(0.9, 1.1)                                  # empirical coasting, as in race_env.py (first gym)
     p[IDX['e_coast']] *= f
     p[IDX['e_coast_zero']] *= f
     return p
@@ -328,7 +328,7 @@ def simulate(st, p, ev_st, ev_sv, ev_tt, ev_tv, act, t_end, edt, ox, oy, res, ch
                 if sr > SLIDE_SLIP:
                     out[O_TSR] += dt
         else:
-            # ../env/race_env.py, step() and _grip(), per physics step instead of per 10 ms
+            # race_env.py (first gym), step() and _grip(), per physics step instead of per 10 ms
             target = c_steer * p[28]
             wheel = -math.radians(st[S_STEER])
             stp = p[25] * dt

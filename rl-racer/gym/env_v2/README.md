@@ -1,6 +1,6 @@
 # env_v2, the end to end env
 
-Owner Rubi. A gym env for the fully RL (end to end) policy, rebuilt around the two things that broke our policies in AutoDRIVE, **friction** and **lag**. The P5 env (`../env/`) and deploy node are untouched.
+Owner Rubi. A gym env for the fully RL (end to end) policy, rebuilt around the two things that broke our policies in AutoDRIVE, **friction** and **lag**. It replaced the first gym (`../env/`), which was removed with P5 on 2026-12-18 and is on `main` up to commit c49e889.
 
 ```bash
 cd rl-racer/gym/env_v2
@@ -48,7 +48,7 @@ The longitudinal model is a servo toward v* that friction limits. That is what y
 
 `validate_v2.py`, nominal physics, from the spawn, flying laps.
 
-| Driver | twin | empirical (`../env` model) | AutoDRIVE |
+| Driver | twin | empirical (the first gym's model) | AutoDRIVE |
 |---|---|---|---|
 | pure pursuit x1.10 | clean, 13.23 s | clean, 13.18 s | clean, 13.21 s |
 | pure pursuit x1.15 | clean, 12.69 s | clean, 12.60 s | clean 10/10, 12.67 s |
@@ -58,7 +58,7 @@ The longitudinal model is a servo toward v* that friction limits. That is what y
 
 The twin is the first env that gets x1.20 right. The old env was optimistic right at the edge.
 
-**Since the braking refit of 2026-12-06** the pure pursuit rows still hold, and P5 keeps its pace (11.42 s), but P5 slides in 9 of 20 twin runs with different timing seeds. It was 4 of 20 before the refit, and 0 of 10 laps in AutoDRIVE. The grip shield makes P5 brake mid-corner, so the gym is now somewhat too strict on braking while turning. `test_v2.py` reports these slides without failing on them.
+**Since the braking refit of 2026-12-06** the pure pursuit rows still hold, and P5 keeps its pace (11.42 s), but P5 slides in 9 of 20 twin runs with different timing seeds. It was 4 of 20 before the refit, and 0 of 10 laps in AutoDRIVE. The grip shield makes P5 brake mid-corner, so the gym is now somewhat too strict on braking while turning. `test_v2.py` reported these slides without failing on them. The P5 rows are from before P5 was removed on 2026-12-18; the checks now drive pure pursuit only.
 
 ## Refit, 2026-11-01
 
@@ -123,7 +123,7 @@ The observation carries what is still in flight, so the problem stays Markov und
 
 ## Two physics models, mixed
 
-70 % of episodes use the twin and 30 % use `MODEL_EMPIRICAL`, a port of `../env/race_env.py`'s KS + slide model. A policy has to drive both, so it cannot exploit a mistake only one of them makes. `train_v2/evaluate.py` gates on both.
+70 % of episodes use the twin and 30 % use `MODEL_EMPIRICAL`, a port of the first gym's KS + slide model (`race_env.py`, on `main` up to c49e889). A policy has to drive both, so it cannot exploit a mistake only one of them makes. `train_v2/evaluate.py` gates on both.
 
 ## Tracks, so the policy learns driving and not one track
 
