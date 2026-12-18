@@ -60,3 +60,26 @@ TAG=run12 DEAD=0.4 TIME_PENALTY=1.0 bash train_v2/train_bank.sh
 ```
 
 Results: `runs/logs/run12/` (`eval.log`, `eval_jitter.log`).
+
+Each seed took 141-154 min at 5,400-5,900 steps/s; scoring took 19 min.
+
+**Jittered evaluation (3 repeats, mean; final / averaged weights):**
+
+| | Validation (of 520) | Hard (of 40) | Dead ends (of 160) | ICRA 2026 (of 12) | IROS 2026 (of 12) | IROS 2026 lap |
+|---|---|---|---|---|---|---|
+| run12 s0 | 486.0 / 488.0 | 35.3 / 35.0 | 79.7 / 73.0 | 0 / 0 | 12 / 12 | 9.38 / 9.42 s |
+| run12 s1 | 492.0 / 490.3 | 31.0 / 34.0 | 72.0 / 70.7 | 4 / 6 | 12 / 11 | 9.39 / 9.37 s |
+| run12 s2 | 466.7 / 461.0 | 30.7 / 31.0 | 74.0 / 68.7 | 1 / 0 | 12 / 12 | 9.44 / 9.41 s |
+| run11 (run11.md) | 500.3-502.3 | 35.3-38.7 | 60 (s0 EMA, fixed start) | - | - | - |
+
+ICRA 2026 counts the mirrored and reversed copies; no run12 model gets round it as raced (wall at 40 m).
+Lap / teacher on the validation tracks it finished: 1.065-1.081 (run11 1.04-1.07), not comparable attempt for attempt.
+
+- **Less reliable than run11.** 461-492 of 520 against 500-502, and hard 31-35 against 35-39. Well beyond the luck of
+  about +-4. The 10M comparison had dead ends alone at run11's reliability, so the time penalty 1.0 is the likely cause:
+  it pushes risk, and over 50M steps that costs more than at 10M.
+- **Faster where it finishes.** IROS 2026 laps 9.37-9.44 s, the fastest so far (10M base 9.54-9.58 s, fast 9.47-9.55 s,
+  dead 9.87-9.99 s). On the validation tracks the lap ratio is no better than run11's.
+- **Dead ends: some gain, less than hoped.** 69-80 of 160 against run11 s0 EMA's 60, and below the 10M dead version's
+  85. ICRA 2026 as raced is still not solved.
+- **Pick:** none of run12 replaces `run11_s0/ema_final.zip`. Next: dead ends with time penalty 0.3 at 50M.
