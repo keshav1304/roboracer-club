@@ -7,6 +7,9 @@
 #   TAG=dead DEAD=0.4 bash train_v2/train_bank.sh      # dead ends on 40 % of the layouts, see ../track_bank/README.md
 #   TAG=practice PRACTICE=0.5 bash train_v2/train_bank.sh              # half the episodes on the tracks it crashes on
 #   TAG=fast TIME_PENALTY=1.0 bash train_v2/train_bank.sh              # time costs 1.0 a step instead of 0.3
+#   TAG=fastsafe TIME_PENALTY=1.0 CRASH_PENALTY=300 bash train_v2/train_bank.sh   # the same, with crashes costing 300
+#                                                      # instead of 100, so a crash costs as much as before relative to the
+#                                                      # time it saves (a crash also ends the time penalties)
 #   EVAL=0 ... or PRE=0 ...                            # without the scoring, or without building and checking tracks
 #   TAG=mine SEEDS="0 1" WORKERS=8 bash train_v2/train_bank.sh
 #   PARALLEL=1 ...                                     # all seeds at once, for a machine with 36 or more cores
@@ -24,7 +27,7 @@ else
   TAG=${TAG:-bank}; W=${WORKERS:-12}; STEPS=${STEPS:-50000000}; BC=1200000; SHUNTIL=$((STEPS * 3 / 5)); CK=10000000
   EXTRA=""; LIMIT=""; SEEDS=${SEEDS:-"0 1 2"}; JIT=3
 fi
-CFG=${CFG:-'{"power_lat": 8.0, "wall_margin": 0.045, "max_laps": 3, "tip_share": 0.3, "max_steps": 150, "scan_pool": "meanmin", "reward_weights": {"time": '"${TIME_PENALTY:-0.3}"'}, "memory": ['"${MEMORY:-}"']}'}
+CFG=${CFG:-'{"power_lat": 8.0, "wall_margin": 0.045, "max_laps": 3, "tip_share": 0.3, "max_steps": 150, "scan_pool": "meanmin", "reward_weights": {"time": '"${TIME_PENALTY:-0.3}"', "crash": '"${CRASH_PENALTY:-100}"'}, "memory": ['"${MEMORY:-}"']}'}
 RUNS=train_v2/runs
 LOGS=$RUNS/logs/$TAG
 mkdir -p "$LOGS"
