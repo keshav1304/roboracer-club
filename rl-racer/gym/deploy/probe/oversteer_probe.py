@@ -215,7 +215,8 @@ if __name__ == '__main__':
     ap.add_argument('--tag', default='os')
     ap.add_argument('--timeout', type=float, default=150.0, help='real seconds per trial')
     ap.add_argument('--log-dir', default='.')
-    ap.add_argument('--policy-file', default=os.path.join(HERE, '..', 'rl_policy_P5.npz'), help='only its club line is used')
+    ap.add_argument('--policy-file', default=os.path.join(HERE, '..', 'icra_club_line.npz'),
+                help='the club line and its speed plan (any file with the ref_* fields)')
     ap.add_argument('--offset', type=float, default=0.0, help='shift the line sideways in the corner, m, + left')
     ap.add_argument('--analyze', nargs='+', metavar='NPZ')
     a = ap.parse_args()

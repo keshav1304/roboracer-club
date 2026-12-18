@@ -97,19 +97,12 @@ def main():
     print('closed loop on ICRA, nominal (validate_v2.py)')
     want = {1.10: (False, 13.21), 1.15: (False, 12.67), 1.20: (True, None)}
     for scale, (crash, lap) in want.items():
-        info, _ = drive(tw, scale, False, laps=3)
+        info, _ = drive(tw, scale, laps=3)
         good = info['crash'] == crash
         if lap and not crash:
             good = good and abs(np.mean(info['lap_times'][1:]) - lap) < 0.15
         print(f'  {"ok " if good else "BAD"} pure pursuit x{scale:.2f}: crash {info["crash"]}, laps {info["lap_times"]}')
         ok.append(good)
-    # P5 brakes in corners at the edge of the gym's grip. AutoDRIVE never slid there, the gym does on some timing seeds
-    # (4 of 20 before the 2026-12-06 braking refit, 9 of 20 after), so its pace is checked and its slides are reported
-    runs = [drive(tw, 1.15, True, laps=3, seed=500 + k)[0] for k in range(10)]
-    laps = [t for r in runs for t in r['lap_times'][1:]]
-    ok.append(close('P5 + grip shield, flying lap', float(np.mean(laps)), 11.52, 0.15))
-    print(f'  note: P5 slid in {sum(r["crash"] for r in runs)}/10 runs (AutoDRIVE 0/10): '
-          'the gym is too strict on braking in corners')
     print('contract')
     for v in (1.0, 4.0, 7.0):
         for a in ((0.3, 0.2), (-1.0, -1.0), (0.9, 0.95)):

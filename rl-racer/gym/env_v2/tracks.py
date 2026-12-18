@@ -22,14 +22,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-V1_TRACKS = os.path.join(HERE, '..', 'env', 'tracks')
-V2_TRACKS = os.path.join(HERE, 'tracks')
+V2_TRACKS = os.path.join(HERE, 'tracks')                  # the real tracks, plus generated/ (rebuilt per machine)
 GEN_DIR = os.environ.get('ENV_V2_TRACK_CACHE', os.path.join(V2_TRACKS, 'generated'))
-REAL = {'icra': os.path.join(V1_TRACKS, 'icra'), 'practice': os.path.join(V1_TRACKS, 'practice')}
+REAL = {'icra': os.path.join(V2_TRACKS, 'icra'), 'practice': os.path.join(V2_TRACKS, 'practice')}
 HOLDOUT = ('icra',)
 # Only for testing, never in a training bank. iros_2026 is the playground's map of the IROS 2026 build with its mapping
 # errors corrected. The older track-20260731 map is a second SLAM map of the practice track, so it is not listed.
-TEST = {'iros_2026': os.path.join(V1_TRACKS, 'iros_2026')}
+TEST = {'iros_2026': os.path.join(V2_TRACKS, 'iros_2026')}
 KNOWN = {**REAL, **TEST}
 RES = 0.05
 
@@ -186,7 +185,7 @@ def ensure_generated(i: int) -> str:
 
 # ---- IROS track from the competition map -------------------------------------------------------
 def build_from_map(name, pgm, yaml_path, guide_csv, out_dir):
-    """Same method as ../env/tracks/build_tracks.py (Rubi), for any AutoDRIVE map with a guide line:
+    """Same method as tracks/build_tracks.py (Rubi), for any AutoDRIVE map with a guide line:
     keep the free region the guide line is in, take the centre line from the distance-transform ridge
     along the guide's normals, widths along the normals, start at the guide's first point."""
     import cv2
