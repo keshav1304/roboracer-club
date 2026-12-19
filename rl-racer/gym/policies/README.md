@@ -2,6 +2,24 @@
 
 End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
+## rl_policy_run13_s1_ema.npz
+
+The policy to use. Trained for 50M steps on the [track bank](../track_bank/README.md) with dead ends on 120 of the 300
+layouts, time penalty 1.0 and crash penalty 300, seed 1, averaged weights. No real track in training
+([../train/notes/run13.md](../train/notes/run13.md)).
+
+| | |
+|---|---|
+| Observation | 222 numbers, mean and closest LiDAR |
+| Unseen generated tracks (520, jittered, 3 repeats) | 501 to 504 clean |
+| Hard tracks (40) / dead ends (160) | 38 / 89 to 92 clean |
+| ICRA 2026 in AutoDRIVE, 3 runs of 10 laps | 30 of 30 clean, 11.54 to 11.61 s a lap, best 11.35 s |
+| IROS 2026 in AutoDRIVE, 3 runs of 10 laps | 30 of 30 clean, 9.59 to 9.60 s a lap, best 9.45 s |
+| Practice track in AutoDRIVE, 3 runs of 10 laps | 30 of 30 clean, 6.68 to 6.72 s a lap, best 6.60 s |
+
+About 4 % slower than `rl_policy_run11_s0_ema` where both finish; run11 hits the wall on ICRA 2026. ICRA 2025 and
+CDC-TF 2025 are held out for the final test and have not been run.
+
 ## rl_policy_v2_s0_8M.npz
 
 End to end PPO in the gym ([../env/README.md](../env/README.md)). LiDAR, speed and the last action go in, steering and throttle come out. There is no pure pursuit underneath and no race line in the input. It is the first end to end policy that has finished clean laps in AutoDRIVE.
@@ -29,7 +47,7 @@ The node prints late steps at the end. If there are more than a handful, the res
 
 ## rl_policy_run11_s0_ema.npz and rl_policy_run7_L_50M.npz
 
-The end to end policies that drive the most unseen tracks. Both trained for 50M steps on the [track bank](../track_bank/README.md), with no real track in training.
+The end to end policies before run13. Both trained for 50M steps on the [track bank](../track_bank/README.md), with no real track in training.
 
 | | `rl_policy_run11_s0_ema` | `rl_policy_run7_L_50M` |
 |---|---|---|
@@ -40,11 +58,11 @@ The end to end policies that drive the most unseen tracks. Both trained for 50M 
 | ICRA 2025 in AutoDRIVE | not run | 3 of 3 clean, 11.6 to 11.8 s a lap |
 | CDC 2024 in AutoDRIVE | not run | 0 of 3 |
 
-What each run changed is in [../train/notes/](../train/notes/). On ICRA 2026, use `rl_policy_v2_margin_s1_27M` below.
+What each run changed is in [../train/notes/](../train/notes/). run11 drove 30 of 30 clean laps on IROS 2026 (9.19 to 9.23 s) and the practice track (6.50 to 6.54 s) in AutoDRIVE on 2026-12-18 ([../train/notes/run11.md](../train/notes/run11.md)).
 
 ## rl_policy_v2_margin_s1_27M.npz
 
-The end to end policy to use on ICRA 2026. It continues `rl_policy_v2_refit_s0_12M` with two extra crash rules in training, no full throttle while turning hard and a 0.08 m wall margin around the car (see [../env/README.md](../env/README.md#power-rule-and-wall-margin-2026-11-02)).
+The fastest policy on ICRA 2026, but it trained on that track. It continues `rl_policy_v2_refit_s0_12M` with two extra crash rules in training, no full throttle while turning hard and a 0.08 m wall margin around the car (see [../env/README.md](../env/README.md#power-rule-and-wall-margin-2026-11-02)).
 
 | | |
 |---|---|

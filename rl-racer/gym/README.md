@@ -2,7 +2,7 @@
 
 An end to end RL racer: LiDAR in, steering and throttle out, no path follower underneath. The goal is one policy that races any track, so we train on generated tracks and test on tracks it has never seen.
 
-On the ICRA 2026 track in AutoDRIVE, `policies/rl_policy_v2_margin_s1_27M.npz` runs 10 of 10 clean laps at 11.24 s average, against 12.66 s for pure pursuit on the club line in the same session. That policy trained on the ICRA 2026 track itself. `policies/rl_policy_run11_s0_ema.npz`, trained only on generated tracks, ran 30 of 30 clean laps on IROS 2026 (9.21 s) and on the practice track (6.52 s) in AutoDRIVE on 2026-12-18, tracks it never saw, within about 2 % of the gym's lap times. On ICRA 2026 it hits the wall in the hairpin pocket 39.9 m in, exactly as in the gym ([train/notes/run11.md](train/notes/run11.md)). Results per policy are in [policies/README.md](policies/README.md).
+`policies/rl_policy_run13_s1_ema.npz` is the policy to use. It trained only on generated tracks and, in AutoDRIVE on 2026-12-19, ran 30 of 30 clean laps on each of ICRA 2026 (11.58 s), IROS 2026 (9.60 s) and the practice track (6.70 s), tracks it never saw, within about 1 % of the gym's lap times ([train/notes/run13.md](train/notes/run13.md)). `policies/rl_policy_v2_margin_s1_27M.npz` is faster on ICRA 2026 (11.24 s average) but trained on that track itself. `policies/rl_policy_run11_s0_ema.npz` is about 4 % faster than run13 on IROS 2026 and practice but hits the wall on ICRA 2026. Results per policy are in [policies/README.md](policies/README.md).
 
 ## Read this first
 
@@ -30,7 +30,7 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
 | [train/](train/) | | PPO on the gym from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
-| [policies/](policies/) | | trained policies and their results. `rl_policy_v2_margin_s1_27M` is 10/10 clean on ICRA 2026 in AutoDRIVE, `rl_policy_run11_s0_ema` drives the most unseen tracks |
+| [policies/](policies/) | | trained policies and their results. `rl_policy_run13_s1_ema` is the one to use: clean on every competition track we can run in AutoDRIVE, none of them seen in training |
 | [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
 | [runpod/](runpod/) | | Dockerfile and launch scripts for training on RunPod CPU pods |
 | [media/](media/) | | AutoDRIVE replays, gym races and track previews |
@@ -53,7 +53,7 @@ The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the t
 ```bash
 cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
 cd .. && bash train/train_bank.sh                     # the current recipe: 3 seeds of 50M steps, then scoring
-python train/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard,icra,iros_2026
+python train/evaluate_bank.py policies/rl_policy_run13_s1_ema.npz --groups val,hard,icra,iros_2026
 ```
 
 Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
