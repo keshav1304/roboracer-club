@@ -15,13 +15,13 @@ Results: `overnight.log` (summary), `final_eval.log`, `jitter_eval.log`, `power.
 1. **LiDAR: 108 min-pooled bins next to the 108 mean bins** (observation v3, 222 numbers instead of 114). Each min
    bin is the closest return among its ~10 beams, so wall edges and pocket tips aren't blurred. On the ICRA start
    the two differ by up to 1.56 m at a wall edge.
-   - `env_v2/contract.py`: `preprocess_scan_min`, `obs_dim(pool)`, `pool_of_dim(n)`, `build_observation(..., pool)`,
+   - `env/contract.py`: `preprocess_scan_min`, `obs_dim(pool)`, `pool_of_dim(n)`, `build_observation(..., pool)`,
      and `metadata(pool)` writes `obs_version 3` and `scan_pool` into exported files.
-   - `env_v2/race_env_v2.py`: new `scan_pool` option (`'mean'` default = old behaviour, `'meanmin'` = v3).
+   - `env/race_env_v2.py`: new `scan_pool` option (`'mean'` default = old behaviour, `'meanmin'` = v3).
    - `deploy/rl_deploy_node_v2.py` (our copy, mounted into the icra-2026 container): reads `scan_pool` from the
      policy file. Old v2 policies (run7 to run10) run exactly as before. Ruby's and Rishabh's files are untouched.
      `deploy_f1tenth` and `tools/physics_test_node.py` are not updated yet (only v2 policies there).
-   - `train_v2/export_policy.py` and `evaluate_concave.py` work out the observation size from the checkpoint,
+   - `train/export_policy.py` and `evaluate_concave.py` work out the observation size from the checkpoint,
      so they handle old and new policies.
    - Checked: the gym and the deploy node build identical observations (including inf/nan beams), and the
      exported numpy actor matches SB3.
@@ -100,3 +100,32 @@ Each brakes hard (throttle -0.6 to -1.0) from about 3 m/s with the wheels nearly
 and runs into the pocket's far wall at 1.4-1.8 m/s. It slows down but doesn't turn in time. The new deploy node ran
 the v3 policies with no late-step problems. This matches the gym copy (wall hit about 40 m in), so the gym reproduces
 the crash and it can be studied there.
+
+## AutoDRIVE IROS 2026, practice and ICRA 2026 (2026-12-18, `run11_s0/ema_final`)
+
+`policies/rl_policy_run11_s0_ema.npz`, 3 attempts of 10 laps per track, from the spawn, with
+`autodrive/rl/eval_ppo.py` (the gym policy through `gym_policy.py`, no ROS). The macOS builds from the
+AutoDRIVE-RoboRacer-Sim-Racing releases (2026-iros compete, 2026-icra compete and practice), headless
+(`-batchmode -ip 127.0.0.1 -port 4567`) on the M3 Pro, nothing else running. Flying laps are laps 2 to 10 on the
+simulator's lap timer. The gym column is `evaluate_bank.py --laps 10` on the gym copies (nominal physics, spawn).
+
+| Track | AutoDRIVE | Gym | Teacher (gym) |
+|---|---|---|---|
+| IROS 2026 | 30/30 laps clean, flying 9.19 / 9.20 / 9.23 s per attempt, best 9.10 s | clean, 9.40 s | 9.20 s |
+| Practice | 30/30 laps clean, flying 6.53 / 6.50 / 6.54 s per attempt, best 6.45 s | clean, 6.45 s | 5.93 s |
+| ICRA 2026 | wall at 39.9 m on all 3 attempts | wall at 39.9 m | 10.49 s |
+
+- **The gym predicts AutoDRIVE closely.** Same clean / crash result on every track, lap times within about 2 %
+  (AutoDRIVE 2 % faster on IROS 2026, 1 % slower on practice), and the ICRA 2026 crash at the same metre. Late steps:
+  0 to 1 per attempt of about 1,300 to 1,850.
+- **None of the three tracks was trained on** (the varied bank has no real track). For comparison on IROS 2026, the
+  models trained in AutoDRIVE itself (`autodrive/README.md`): the stage 2 model 20.1 s with crashes in 3 of 5
+  attempts, and the ICRA-trained model fine-tuned on IROS 2026 11.3 s average with 7-8 laps per attempt.
+- **Fine-tuning in AutoDRIVE is not needed for now.** It would close a gym-to-AutoDRIVE gap, and this test shows
+  little gap. The failure left (the ICRA 2026 pocket, a dead end) is reproduced exactly in the gym, so it is fixed
+  there, where training is much cheaper and stays general; fine-tuning on ICRA 2026 itself would mostly teach that
+  one track. A short AutoDRIVE fine-tune stays an option as a final polish once a gym policy handles dead ends.
+- **Not tested:** CDC 2024 (no macOS build; it has a wedge dead end, so a good check for the next model). ICRA 2025 and
+  CDC-TF 2025 are kept for the final test.
+- Logs (not kept in the repo): one `eval_ppo.py --log` file per track, rows of episode, simulator time, x, y, speed,
+  throttle command and the two actions.

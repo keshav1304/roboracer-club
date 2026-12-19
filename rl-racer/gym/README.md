@@ -2,18 +2,18 @@
 
 An end to end RL racer: LiDAR in, steering and throttle out, no path follower underneath. The goal is one policy that races any track, so we train on generated tracks and test on tracks it has never seen.
 
-On the ICRA 2026 track in AutoDRIVE, `policies/rl_policy_v2_margin_s1_27M.npz` runs 10 of 10 clean laps at 11.24 s average, against 12.66 s for pure pursuit on the club line in the same session. That policy trained on the ICRA 2026 track itself. The policies trained only on generated tracks (`train_v2/notes/run11.md` onwards) have not been run in AutoDRIVE yet. Results per policy are in [policies/README.md](policies/README.md).
+On the ICRA 2026 track in AutoDRIVE, `policies/rl_policy_v2_margin_s1_27M.npz` runs 10 of 10 clean laps at 11.24 s average, against 12.66 s for pure pursuit on the club line in the same session. That policy trained on the ICRA 2026 track itself. `policies/rl_policy_run11_s0_ema.npz`, trained only on generated tracks, ran 30 of 30 clean laps on IROS 2026 (9.21 s) and on the practice track (6.52 s) in AutoDRIVE on 2026-12-18, tracks it never saw, within about 2 % of the gym's lap times. On ICRA 2026 it hits the wall in the hairpin pocket 39.9 m in, exactly as in the gym ([train/notes/run11.md](train/notes/run11.md)). Results per policy are in [policies/README.md](policies/README.md).
 
 ## Read this first
 
-The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limit. Before changing the env, the reward or the deploy node, read [env_v2/AUTODRIVE_PHYSICS.md](env_v2/AUTODRIVE_PHYSICS.md). It lists every AutoDRIVE limit that crashed one of our policies, with the evidence.
+The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limit. Before changing the env, the reward or the deploy node, read [env/AUTODRIVE_PHYSICS.md](env/AUTODRIVE_PHYSICS.md). It lists every AutoDRIVE limit that crashed one of our policies, with the evidence.
 
 ## Words we use
 
 | Word | Meaning |
 |---|---|
 | pure pursuit | a classic path follower. It steers toward a point a little ahead on a given line |
-| club line | the team's race line for the ICRA 2026 track, `env_v2/tracks/icra/icra_line.csv`. `deploy/icra_club_line.npz` holds it with the pure pursuit speed plan the physics checks use |
+| club line | the team's race line for the ICRA 2026 track, `env/tracks/icra/icra_line.csv`. `deploy/icra_club_line.npz` holds it with the pure pursuit speed plan the physics checks use |
 | x1.15 | every speed in that plan multiplied by 1.15. Pure pursuit was clean at x1.15 and crashed at x1.20 |
 | teacher | a planned line and speed per track that the policy copies first (behaviour cloning), before PPO |
 | training tracks / test tracks | generated tracks from `track_bank/`. The test tracks are never trained on |
@@ -27,15 +27,15 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 
 | Folder | Owner | What is in it |
 |---|---|---|
-| [env_v2/](env_v2/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env_v2/tracks/`. Start with its README |
+| [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
-| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
+| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
 | [policies/](policies/) | | trained policies and their results. `rl_policy_v2_margin_s1_27M` is 10/10 clean on ICRA 2026 in AutoDRIVE, `rl_policy_run11_s0_ema` drives the most unseen tracks |
-| [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what env_v2 still guesses |
+| [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
 | [runpod/](runpod/) | | Dockerfile and launch scripts for training on RunPod CPU pods |
 | [media/](media/) | | AutoDRIVE replays, gym races and track previews |
 
-The residual policy P5 (pure pursuit steering, RL correcting the throttle), the first env it trained on and its deploy node were removed on 2026-12-18. They are on `main` up to commit c49e889 under `rl-racer/gym/env`, `train` and `deploy`.
+The residual policy P5 (pure pursuit steering, RL correcting the throttle), the first env it trained on and its deploy node were removed on 2026-12-18. They are on `main` up to commit c49e889, under `rl-racer/gym/env`, `train` and `deploy`; those `env/` and `train/` are the old folders, not the ones here.
 
 ## Setup
 
@@ -43,7 +43,7 @@ The residual policy P5 (pure pursuit steering, RL correcting the throttle), the 
 git clone -b dev-humble https://github.com/f1tenth/f1tenth_gym
 (cd f1tenth_gym && git checkout bdaec14 && pip install --no-deps -e .)
 pip install -r rl-racer/gym/runpod/requirements-v2.txt
-cd rl-racer/gym/env_v2 && python test_v2.py              # should end with "all checks passed"
+cd rl-racer/gym/env && python test_v2.py              # should end with "all checks passed"
 ```
 
 The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the to-do list below).
@@ -51,9 +51,9 @@ The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the t
 ## Quick start
 
 ```bash
-cd rl-racer/gym/env_v2 && python validate_v2.py          # gym vs AutoDRIVE, side by side
-cd .. && bash train_v2/train_bank.sh                     # the current recipe: 3 seeds of 50M steps, then scoring
-python train_v2/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard,icra,iros_2026
+cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
+cd .. && bash train/train_bank.sh                     # the current recipe: 3 seeds of 50M steps, then scoring
+python train/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard,icra,iros_2026
 ```
 
 Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
