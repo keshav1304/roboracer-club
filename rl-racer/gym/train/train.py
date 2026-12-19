@@ -50,6 +50,7 @@ import torch                                                            # noqa: 
 from stable_baselines3 import PPO                                       # noqa: E402
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback  # noqa: E402
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecMonitor, VecNormalize  # noqa: E402
+from chunked_vec import ChunkedSubprocVecEnv  # noqa: E402
 
 import bank as B                                                        # noqa: E402
 import contract as C                                                    # noqa: E402
@@ -328,6 +329,9 @@ if __name__ == '__main__':
     ap.add_argument('--steps', type=int, default=40_000_000)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--workers', type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument('--envs-per-worker', type=int, default=1, help='envs (cars) each worker process steps per message. '
+                    'More cars share each message round trip, so the simulators wait less (chunked_vec.py). '
+                    'Total envs = workers x this; shorten --n-steps to keep the rollout size')
     ap.add_argument('--one-process', action='store_true', help='all workers\' simulators in this process, one after '
                     'another. Same result. Slower for one run, but takes one core, so many runs fit side by side')
     ap.add_argument('--preset', choices=sorted(PRESETS), default='e2e_v2')
@@ -375,7 +379,8 @@ if __name__ == '__main__':
     os.makedirs(out, exist_ok=True)
     holdout = [] if a.holdout == 'none' else [h for h in a.holdout.split(',') if h]
     cfg = dict(PRESETS[a.preset], n_generated=a.gen, gamma=a.gamma, holdout=holdout, **json.loads(a.cfg))
-    parts = B.partitions(a.workers, a.seed, a.dead_ends) if a.bank == 'varied' else [None] * a.workers
+    n_envs = a.workers * a.envs_per_worker
+    parts = B.partitions(n_envs, a.seed, a.dead_ends) if a.bank == 'varied' else [None] * n_envs
     with open(os.path.join(out, 'cfg.json'), 'w') as f:
         info = {'preset': a.preset, 'cfg': cfg, 'args': vars(a)}
         if a.bank == 'varied':
@@ -390,7 +395,14 @@ if __name__ == '__main__':
         print(f'bank: {sum(map(len, parts))} training entries ({", ".join(B.FAMILIES)}), '
               f'{[len(p) for p in parts]} per worker', flush=True)
 
-    vec = VecMonitor((DummyVecEnv if a.one_process else SubprocVecEnv)([factory(1000 * a.seed + i, cfg, parts[i]) for i in range(a.workers)]))
+    fns = [factory(1000 * a.seed + i, cfg, parts[i]) for i in range(n_envs)]
+    if a.one_process:
+        vec = VecMonitor(DummyVecEnv(fns))
+    elif a.envs_per_worker > 1:
+        vec = VecMonitor(ChunkedSubprocVecEnv(fns, a.envs_per_worker))
+        print(f'{a.workers} worker processes x {a.envs_per_worker} envs = {n_envs} envs', flush=True)
+    else:
+        vec = VecMonitor(SubprocVecEnv(fns))
     if a.norm_reward:
         stats = os.path.join(os.path.dirname(a.resume), 'vecnormalize.pkl') if a.resume else ''
         if stats and os.path.isfile(stats):
@@ -413,7 +425,7 @@ if __name__ == '__main__':
         model.n_epochs = a.n_epochs
         print(f'resumed {a.resume} at {model.num_timesteps} steps', flush=True)
     else:
-        model = PPO('MlpPolicy', vec, n_steps=a.n_steps, batch_size=min(4096, a.n_steps * a.workers),
+        model = PPO('MlpPolicy', vec, n_steps=a.n_steps, batch_size=min(4096, a.n_steps * n_envs),
                     n_epochs=a.n_epochs, gamma=a.gamma,
                     gae_lambda=0.95, learning_rate=lambda f: a.lr * (0.3 + 0.7 * f), clip_range=0.2,
                     ent_coef=0.0, target_kl=0.03, policy_kwargs={'net_arch': [256, 256], 'log_std_init': -0.5},
@@ -431,7 +443,7 @@ if __name__ == '__main__':
         model.lr_schedule = lambda _: holder['lr']                     # noqa: E731
         lrhold = LRHold(a.lr, a.lr_hold, a.lr_end, a.steps, holder)
         print(f'learning rate: {a.lr} for {a.lr_hold:.0%} of {a.steps} steps, then cosine to {a.lr_end:.0%} of it', flush=True)
-    cbs = [CheckpointCallback(save_freq=max(1, a.ckpt // a.workers), save_path=out, name_prefix='ckpt'),
+    cbs = [CheckpointCallback(save_freq=max(1, a.ckpt // n_envs), save_path=out, name_prefix='ckpt'),
            Schedule(a.steps, a.shaping if (not a.resume or a.shaping_until) else 0.0, a.shaping_frac, a.eval_every, out,
                     a.shaping_until),
            StopAt(a.stop_at)] + ([mix] if mix else []) + ([lrhold] if lrhold else [])
