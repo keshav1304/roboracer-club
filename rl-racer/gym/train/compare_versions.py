@@ -1,6 +1,6 @@
 """Side by side table of the versions compare.sh trained, from the jittered scores evaluate_bank.py --jitter wrote.
 
-  python train_v2/compare_versions.py train_v2/runs/logs/compare/scores_s*.json
+  python train/compare_versions.py train/runs/logs/compare/scores_s*.json
 
 A run NAME_s0 is version NAME, seed 0. Every cell is the share of attempts finished cleanly: the mean over the seeds,
 then each seed. Lap times are flying laps. `Lap / teacher` compares only the validation attempts that every run in the table

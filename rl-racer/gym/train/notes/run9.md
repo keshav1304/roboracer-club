@@ -37,7 +37,7 @@ Results: `overnight.log` (summary), `final_eval.log`, `ext_eval.log` (if any run
 
 ## Code changes (backups in `~/RoboRacers/scratch_backup/*_before_run9.py`)
 
-- `train_v2/train.py`: `--n-epochs` (default 10, also applied on `--resume`) and `--stop-file` (saves interrupted.zip,
+- `train/train.py`: `--n-epochs` (default 10, also applied on `--resume`) and `--stop-file` (saves interrupted.zip,
   exit code 3). Both off by default.
 - New: `battery_guard.py`, `run9_overnight.sh`, `run9_pick_extend.py`. The env is unchanged: `max_steps` already existed.
 - Rehearsal (`SMOKE=1`) passed: all 3 arms, evaluation, the extension resume, and the stop file.
@@ -200,7 +200,7 @@ Median deceleration (m/s^2), AutoDRIVE / gym replay:
 Backups: `~/RoboRacers/scratch_backup/vehicle_before_brakefit.py`, `test_v2_before_brakefit.py`. Fit script: scratchpad
 `fit_brake.py` / `fit_brake2.py` / `fit_check.py` (replays all 111 controlled tests with candidate values).
 
-| env_v2/vehicle.py | before | now |
+| env/vehicle.py | before | now |
 |---|---|---|
 | twin `a_brake` (throttle 0), nominal / randomised | 4.1 / 3.9-4.3 | **5.37 / 5.17-5.57** (+ drag 0.273 v as before) |
 | twin `a_eb` (throttle below current speed), nominal / randomised | 2.9 / 2.7-3.1 | **5.30 / 5.10-5.50** |

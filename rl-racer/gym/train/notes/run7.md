@@ -17,7 +17,7 @@ Results: `overnight.log` (summary), `pick.log`, `final_eval.log`.
 
 ## How the targeted starts work (new code, please review)
 
-New setting `tip_share` in `env_v2/race_env_v2.py`. It's off by default, so evaluation and all earlier runs are
+New setting `tip_share` in `env/race_env_v2.py`. It's off by default, so evaluation and all earlier runs are
 unaffected. Run7 sets it to 0.3 in the training cfg.
 
 - **Hard corners** are the teacher line's slowest points: local speed minima, no faster than 1.3× the lap's slowest

@@ -1,4 +1,4 @@
-"""Tracks for env_v2: the AutoDRIVE tracks we have, their mirror and reverse copies, and generated ones.
+"""Tracks for the gym: the AutoDRIVE tracks we have, their mirror and reverse copies, and generated ones.
 
 Why so many. A policy trained on one track learns that track (which LiDAR picture means which action),
 not how to drive. Training on many shapes, with each one also mirrored and run backwards, forces the
@@ -249,7 +249,7 @@ def build_from_map(name, pgm, yaml_path, guide_csv, out_dir):
 
 # ---- runtime track -----------------------------------------------------------------------------
 class RaceTrack:
-    """A track as env_v2 uses it: occupancy, LiDAR, centre line with Frenet projection, optional
+    """A track as the gym uses it: occupancy, LiDAR, centre line with Frenet projection, optional
     mirror (x -> -x) and reverse (run the other way). The teacher line is attached by teacher.py."""
 
     def __init__(self, folder: str, mirror: bool = False, reverse: bool = False, lidar_beams: int = 1081,

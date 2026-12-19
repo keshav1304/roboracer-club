@@ -1,11 +1,11 @@
-"""Runs a policy trained in ../../gym (env_v2) on the real AutoDRIVE Simulator.
+"""Runs a policy trained in ../../gym/env on the real AutoDRIVE Simulator.
 
 The gym policy and this folder's own policies read different inputs and steer differently. GymPolicyEnv
 is AutoDriveEnv with the gym's inputs and controls: the observation the policy was trained on, steering as a share of what the
 grip limit allows at this speed, and throttle 0 (brake) or 0.005 to 0.32. Rewards, laps, resets and
 timing stay AutoDriveEnv's, so the same class can also fine-tune a gym policy here.
 
-The rules come from gym/env_v2/contract.py itself, so there is no second copy to keep in step.
+The rules come from gym/env/contract.py itself, so there is no second copy to keep in step.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from gymnasium import spaces
 from autodrive_env import CONTROL_HZ, AutoDriveEnv
 from sim_bridge import Telemetry, decode_lidar
 
-CONTRACT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'gym', 'env_v2')
+CONTRACT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'gym', 'env')
 sys.path.insert(0, CONTRACT_DIR)
 import contract as C  # noqa: E402
 
@@ -27,20 +27,20 @@ assert C.CONTROL_HZ == CONTROL_HZ, 'the gym and AutoDRIVE environments must run 
 
 
 class GymPolicy:
-    """The actor in an exported .npz (gym/train_v2/export_policy.py). Same predict() as stable-baselines3."""
+    """The actor in an exported .npz (gym/train/export_policy.py). Same predict() as stable-baselines3."""
 
     def __init__(self, path: str):
         p = dict(np.load(path))
         if int(p.get('obs_version', 1)) < C.OBS_VERSION:
             raise ValueError(f'{path} uses observation version {int(p.get("obs_version", 1))}; '
-                             f'only env_v2 policies (version {C.OBS_VERSION} and up) run here')
+                             f'only gym policies (version {C.OBS_VERSION} and up) run here')
         self.obs_spec = C.obs_spec(p)                 # what it sees: LiDAR bins and memory
         p.setdefault('scan_pool', self.obs_spec['scan_pool'])     # files from before the choice existed
         for key, value in C.metadata(**self.obs_spec).items():
             same = key in p and (str(p[key]) == value if isinstance(value, str) else np.array_equal(p[key], value)
                                  if np.ndim(value) else np.isclose(p[key], value))
             if not same:                              # the file records the rules it was trained with
-                raise ValueError(f'{path} was trained with a different {key} than gym/env_v2/contract.py')
+                raise ValueError(f'{path} was trained with a different {key} than gym/env/contract.py')
         self.layers = [(p[f'w{i}'], p[f'b{i}']) for i in (1, 2, 3)]
         self.source = str(p['source'])
 

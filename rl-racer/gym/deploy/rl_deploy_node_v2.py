@@ -1,4 +1,4 @@
-"""Drive the AutoDRIVE car with an env_v2 policy (train_v2/export_policy.py). Needs numpy and ROS 2 only.
+"""Drive the AutoDRIVE car with a gym policy (train/export_policy.py). Needs numpy and ROS 2 only.
 
   python3 rl_deploy_node_v2.py rl_policy_v2.npz --laps 3 --tag first_try
   --grip-shield    add the grip shield (coast while a corner asks for more grip than the car has; off by default:
@@ -41,7 +41,7 @@ ap.add_argument('--power-limit', type=float, default=0.0)
 ap.add_argument('--log-dir', default='.')
 a = ap.parse_args()
 P = dict(np.load(a.policy))
-assert int(P.get('obs_version', 1)) in (2, 3, 4), 'this node runs env_v2 policies only'
+assert int(P.get('obs_version', 1)) in (2, 3, 4), 'this node runs gym policies only'
 POOL = str(P.get('scan_pool', 'mean'))              # run11: 'meanmin' (obs v3) adds 108 min-pooled bins
 MEMORY = [int(k) for k in P.get('memory_offsets', ())]   # obs v4: past scans, this many control steps back
 HZ, DT = float(P['control_hz']), 1.0 / float(P['control_hz'])
@@ -62,7 +62,7 @@ def preprocess_scan(ranges):
 
 
 class ScanMemory:
-    """Copy of ScanMemory in ../env_v2/contract.py (this file must run alone); env_v2/test_v2.py compares the two."""
+    """Copy of ScanMemory in ../env/contract.py (this file must run alone); ../env/test_v2.py compares the two."""
 
     def __init__(self):
         self.past = []

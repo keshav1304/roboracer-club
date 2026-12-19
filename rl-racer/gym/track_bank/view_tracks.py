@@ -1,10 +1,10 @@
 """Watch a policy drive several concave entries at once, live, in a grid (OpenCV window), under the same conditions
-as ../train_v2/evaluate_bank.py (nominal physics, twin model, fixed start, seed 7), so crashes there replay here.
+as ../train/evaluate_bank.py (nominal physics, twin model, fixed start, seed 7), so crashes there replay here.
 
   python3 track_bank/view_tracks.py policies/rl_policy_run11_s0_ema.npz concave_0073_r concave_0128_m concave_0062
   python3 track_bank/view_tracks.py POLICY.npz NAMES... --speed 0.5 --video out.mp4      # half speed, also record it
 
-Entry names are as ../train_v2/evaluate_bank.py prints them: concave_NNNN or hairpin_NNNN, plus _m (mirrored) and/or
+Entry names are as ../train/evaluate_bank.py prints them: concave_NNNN or hairpin_NNNN, plus _m (mirrored) and/or
 _r (reversed).
 Trail colour is speed (blue slow, red fast), the grey line is the teacher's line, the box is the car.
 A red ring and the reason mark a crash. Space pauses, q quits.
@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, '..', 'env_v2'), HERE]
+sys.path[:0] = [os.path.join(HERE, '..', 'env'), HERE]
 import bank as B                              # noqa: E402
 import contract as C                          # noqa: E402
 import vehicle as V                           # noqa: E402

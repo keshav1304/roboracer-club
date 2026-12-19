@@ -1,4 +1,4 @@
-"""Measure the AutoDRIVE numbers env_v2 still guesses. About 30 to 60 minutes, ICRA 2026 compete build.
+"""Measure the AutoDRIVE numbers the gym still guesses. About 30 to 60 minutes, ICRA 2026 compete build.
 
   python3 probe/autodrive_probe_node.py --test brake --tag brake1          (run each test 2 to 3 times)
   python3 probe/autodrive_probe_node.py --test all
@@ -8,7 +8,7 @@ Between tests the car drives the club line with pure pursuit at 0.9 x its plan (
 nothing here needs a new map. Each test is a short scripted command pattern started at a fixed place on
 the line, logged at every odometry message on the simulator clock.
 
-Tests (what env_v2 parameter each one pins down):
+Tests (what gym parameter each one pins down):
   accel     straight after the spawn: throttle 0.20 from standstill for 1.2 s       a_drive, k_servo
   brake     main straight at ~6 m/s: throttle 0 for 0.5 s                          a_brake (+ drag)
   coast     main straight at ~6 m/s: throttle 0.01 for 0.5 s                       a_eb, the brake/coast gap

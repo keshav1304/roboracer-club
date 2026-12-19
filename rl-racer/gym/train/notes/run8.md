@@ -35,8 +35,8 @@ cloning on 1.2M teacher steps at 85%, the pull starting at 2.0 and fading to 0 a
 
 ## New code (off by default, earlier runs unaffected)
 
-- `env_v2/race_env_v2.py`: `set_family_weights()` and `_pick_entry()`. With no weights set, picking is the same as before.
-- `train_v2/train.py`: `--mix-start` and `--mix-end` (JSON {family: weight}) and the `MixSchedule` callback.
+- `env/race_env_v2.py`: `set_family_weights()` and `_pick_entry()`. With no weights set, picking is the same as before.
+- `train/train.py`: `--mix-start` and `--mix-end` (JSON {family: weight}) and the `MixSchedule` callback.
 - Backups: `~/RoboRacers/scratch_backup/race_env_v2_before_run8.py`, `train_before_run8.py`.
 - Rehearsal (`SMOKE=1`) passed. Checked the mix values over the run and the margin in each run's cfg.json.
 

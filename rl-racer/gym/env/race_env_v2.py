@@ -1,4 +1,4 @@
-"""env_v2: end to end PPO on a car that brakes, slides and lags like AutoDRIVE's, on many tracks.
+"""The gym: end to end PPO on a car that brakes, slides and lags like AutoDRIVE's, on many tracks.
 
     from race_env_v2 import make_env
     env = make_env(seed=0)                           # training: random track, random physics, random start

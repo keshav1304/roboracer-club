@@ -2,14 +2,14 @@
 
 ## Part 1: the comparison (2026-12-17)
 
-`train_v2/compare.sh`: five versions, 3 seeds each, 10M steps (a fifth of run11's), otherwise run11's recipe. The pull
+`train/compare.sh`: five versions, 3 seeds each, 10M steps (a fifth of run11's), otherwise run11's recipe. The pull
 toward the teacher's line fades out over the first 60 % of each run, as in run11. Run on one RunPod CPU pod (32 vCPU,
 `cpu5c`) with `runpod/compare_pod.sh`, all 15 side by side, in about 2 h 10 min of training and 25 min of scoring.
 
 | Version | What changes |
 |---|---|
 | base | nothing: run11's recipe |
-| memory | the observation adds a short memory: closest walls 0.25, 0.5, 1 and 2 s ago (`../env_v2/README.md`) |
+| memory | the observation adds a short memory: closest walls 0.25, 0.5, 1 and 2 s ago (`../env/README.md`) |
 | dead | 120 of the 300 training layouts get dead ends at some bends (`../track_bank/README.md`) |
 | practice | half the episodes go to the tracks the policy has crashed on most lately |
 | fast | time costs 1.0 a step (run10's value) instead of 0.3 |
@@ -56,7 +56,7 @@ second: the weight average.
 Started on the Mac (M3 Pro, Low Power Mode on), 3 seeds one after another, run11's recipe with 12 workers:
 
 ```bash
-TAG=run12 DEAD=0.4 TIME_PENALTY=1.0 bash train_v2/train_bank.sh
+TAG=run12 DEAD=0.4 TIME_PENALTY=1.0 bash train/train_bank.sh
 ```
 
 Results: `runs/logs/run12/` (`eval.log`, `eval_jitter.log`).

@@ -1,7 +1,7 @@
 """Run many trainings side by side, one core each, sharing the tracks in memory.
 
-  COMMANDS=list bash train_v2/train_bank.sh ...       # writes a run down instead of starting it, once per run
-  OMP_NUM_THREADS=1 python train_v2/train_many.py list
+  COMMANDS=list bash train/train_bank.sh ...       # writes a run down instead of starting it, once per run
+  OMP_NUM_THREADS=1 python train/train_many.py list
 
 The tracks are loaded once, then every run is forked off and shares them: a run alone needs about 5 GB for them.
 Each run is train.py --one-process with its own log file, and gives the same result as it would alone. Linux only in
@@ -14,7 +14,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))
 
 import bank as B                                                          # noqa: E402

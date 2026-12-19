@@ -1,9 +1,9 @@
-"""Watch an env_v2 policy drive ICRA in the f1tenth gym, live, both physics models side by side (OpenCV window).
+"""Watch a gym policy drive ICRA in the f1tenth gym, live, both physics models side by side (OpenCV window).
 
-  python3 train_v2/view_icra.py policies/rl_policy_v2_s0_8M.npz   # from rl-racer/gym; nominal physics, real time, 5 laps
-  python3 train_v2/view_icra.py POLICY.npz --laps 10 --speed 2      # twice real time
-  python3 train_v2/view_icra.py POLICY.npz --randomize --seed 3     # one randomised physics draw
-  python3 train_v2/view_icra.py POLICY.npz --video out.mp4          # also record it (--headless for no window)
+  python3 train/view_icra.py policies/rl_policy_v2_s0_8M.npz   # from rl-racer/gym; nominal physics, real time, 5 laps
+  python3 train/view_icra.py POLICY.npz --laps 10 --speed 2      # twice real time
+  python3 train/view_icra.py POLICY.npz --randomize --seed 3     # one randomised physics draw
+  python3 train/view_icra.py POLICY.npz --video out.mp4          # also record it (--headless for no window)
 
 Left panel twin model, right panel empirical model, same policy, timing (delays, late steps) on.
 Trail colour is speed (blue slow, red fast), the grey line is the teacher's minimum curvature line.
@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 RL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-sys.path.insert(0, os.path.join(RL, 'env_v2'))
+sys.path.insert(0, os.path.join(RL, 'env'))
 from race_env_v2 import make_env              # noqa: E402
 import contract as C                          # noqa: E402
 import vehicle as V                           # noqa: E402
@@ -99,7 +99,7 @@ for r in runs:
 writer = None
 if a.video:
     writer = cv2.VideoWriter(a.video, cv2.VideoWriter_fourcc(*'mp4v'), 20, (2 * W, H + 40))
-title = f'env_v2 on ICRA  {os.path.basename(a.policy)}'
+title = f'gym on ICRA  {os.path.basename(a.policy)}'
 dt = C.DT_CONTROL
 t0, k, paused = time.time(), 0, False
 while not all(r['done'] for r in runs):

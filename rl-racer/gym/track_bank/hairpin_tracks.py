@@ -38,7 +38,7 @@ R_PIN = (0.6, 1.0)          # m; hairpin centre-line radius (ICRA's tightest cen
 R_JOIN = (1.0, 2.0)         # m; the quarter turns joining the tongue to the base
 WALL_GAP = 0.3              # m; the thinnest wall allowed between two parts of the track (the divider between legs)
 LINE_R_MIN = 0.75           # m; the radius the best line through the hairpin gets, at least ICRA's (0.73 to 0.75 m)
-LINE_MARGIN = 0.35          # m from the wall to the line's centre, as the teacher keeps (env_v2/teacher.py MARGIN)
+LINE_MARGIN = 0.35          # m from the wall to the line's centre, as the teacher keeps (env/teacher.py MARGIN)
 BASE_STRAIGHT_R = 4.0       # m; the base must curve no tighter than this where the tongue is spliced in
 JOIN_BLEND = 2.0            # m over which the base width blends into the tongue width
 

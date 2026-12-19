@@ -7,7 +7,7 @@ whatever the laps and wall contacts. The log has an extra column 'test' (1 while
 
   python3 tools/physics_test_node.py rl_policy_run7_L_50M.npz --car roboracer_1 --mode brake --tag brake_icra26
 Original description:
-Drive the AutoDRIVE car with an env_v2 policy (train_v2/export_policy.py). Needs numpy and ROS 2 only.
+Drive the AutoDRIVE car with a gym policy (train/export_policy.py). Needs numpy and ROS 2 only.
 
   python3 rl_deploy_node_v2.py rl_policy_v2.npz --laps 3 --tag first_try
   --grip-shield    add the grip shield (coast while a corner asks for more grip than the car has; off by default:
@@ -56,7 +56,7 @@ a = ap.parse_args()
 T = f'/autodrive/{a.car}/'
 SPEEDS = [float(x) for x in a.speeds.split(',')]
 P = dict(np.load(a.policy))
-assert int(P.get('obs_version', 1)) == 2, 'this node runs env_v2 policies only'
+assert int(P.get('obs_version', 1)) == 2, 'this node runs gym policies only'
 HZ, DT = float(P['control_hz']), 1.0 / float(P['control_hz'])
 MAXT, MAXS, L = float(P['max_throttle']), float(P['max_steer']), float(P['wheelbase'])
 BRAKE, MIN_T = float(P['brake_zone']), float(P['min_drive_throttle'])

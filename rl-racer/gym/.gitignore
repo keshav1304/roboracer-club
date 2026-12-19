@@ -5,8 +5,8 @@ tb/
 runs/
 wandb/
 
-# env_v2: generated tracks are rebuilt from fixed seeds on each machine
-env_v2/tracks/generated/
+# env: generated tracks are rebuilt from fixed seeds on each machine
+env/tracks/generated/
 __pycache__/
 
 # track_bank: tracks are rebuilt from fixed seeds on each machine

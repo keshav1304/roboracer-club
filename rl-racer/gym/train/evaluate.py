@@ -1,7 +1,7 @@
 """Gates a v2 policy must pass before it spends AutoDRIVE time. Run from rl-racer/gym:
 
-  python train_v2/evaluate.py train_v2/runs/NAME/best_icra.zip       # a checkpoint
-  python train_v2/evaluate.py deploy/rl_policy_v2.npz                 # or the exported file
+  python train/evaluate.py train/runs/NAME/best_icra.zip       # a checkpoint
+  python train/evaluate.py deploy/rl_policy_v2.npz                 # or the exported file
 
 G1  ICRA from the spawn, nominal twin, 6 laps: clean and no sliding.            (ICRA is never trained on)
 G2  the same on the empirical model (the KS + slide env P5 was validated on).
@@ -17,7 +17,7 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 
 from policy import load_policy                # noqa: E402
 from race_env_v2 import make_env              # noqa: E402

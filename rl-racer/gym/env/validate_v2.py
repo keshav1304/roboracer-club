@@ -1,4 +1,4 @@
-"""Does env_v2 reproduce what AutoDRIVE did? Run from rl-racer/gym/env_v2:  python validate_v2.py
+"""Does the gym reproduce what AutoDRIVE did? Run from rl-racer/gym/env:  python validate_v2.py
 
 The same drivers that ran in AutoDRIVE (ICRA 2026 compete build, 2026-10-25/26), driven the same way:
 from the spawn, nominal physics, on both vehicle models.
@@ -71,7 +71,7 @@ def drive(model, scale, laps=4, seed=500, randomize=False, timing=True):
 
 
 def main():
-    print('env_v2 (nominal physics, from the spawn) vs AutoDRIVE. Flying laps = laps after lap 1.')
+    print('gym (nominal physics, from the spawn) vs AutoDRIVE. Flying laps = laps after lap 1.')
     for model, name in ((V.MODEL_TWIN, 'twin'), (V.MODEL_EMPIRICAL, 'empirical')):
         print(f'---- {name}')
         for label, scale, ad in CASES:

@@ -164,7 +164,7 @@ SCAN_POOLS = ('mean', 'meanmin')
 # then, seen from where it is now, so the policy can place the old walls around itself.
 MEMORY_BINS = LIDAR_BINS // 2            # 54 directions, 5 degrees each
 MEMORY_OFFSETS = (5, 10, 20, 40)         # control steps back: 0.25, 0.5, 1 and 2 s. The wrong turns into dead ends
-                                         # happen 1.5 to 3 s before the hit (train_v2/notes/run7.md)
+                                         # happen 1.5 to 3 s before the hit (train/notes/run7.md)
 MEMORY_DIST_NORM = 16.0                  # m, top speed for 2 s
 
 

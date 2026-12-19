@@ -3,7 +3,7 @@
 twin + empirical nominal 3 laps, 10 randomised twin episodes x 3 laps. Run from rl-racer/gym:  python3 margin_gate.py CKPT.zip"""
 import os, sys
 import numpy as np
-sys.path[:0] = ['env_v2', 'train_v2']
+sys.path[:0] = ['env', 'train']
 import vehicle as V
 from race_env_v2 import make_env
 from policy import load_policy

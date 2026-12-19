@@ -1,15 +1,15 @@
-# env_v2, the end to end env
+# env, the gym
 
-Owner Rubi. A gym env for the fully RL (end to end) policy, rebuilt around the two things that broke our policies in AutoDRIVE, **friction** and **lag**. It replaced the first gym (`../env/`), which was removed with P5 on 2026-12-18 and is on `main` up to commit c49e889.
+Owner Rubi. A gym env for the fully RL (end to end) policy, rebuilt around the two things that broke our policies in AutoDRIVE, **friction** and **lag**. It replaced the first gym, which was removed with P5 on 2026-12-18. That one also lived in a folder called `env/` and is on `main` up to commit c49e889.
 
 ```bash
-cd rl-racer/gym/env_v2
+cd rl-racer/gym/env
 python test_v2.py          # physics vs AutoDRIVE, 19 checks, ~5 s. Must say "all checks passed"
 python validate_v2.py      # the full table below, ~1 min
 python calibrate.py        # open-loop manoeuvres for both vehicle models
 ```
 
-Training is in `../train_v2/`, deployment in `../deploy/rl_deploy_node_v2.py`, RunPod in `../runpod/`.
+Training is in `../train/`, deployment in `../deploy/rl_deploy_node_v2.py`, RunPod in `../runpod/`.
 
 ## Why a new env
 
@@ -90,7 +90,7 @@ The refit policy was clean on only about 57 % of AutoDRIVE laps (16 of 28). Two 
 | + power rule (19M) | 6 / 12 (50 %) | 9 | mean 12.38 s |
 | + power rule + 0.08 m margin (27M) | **31 / 31** | **0** | mean 11.24 s |
 
-`../train_v2/margin_gate.py CKPT.zip` runs a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA 2026). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
+`../train/margin_gate.py CKPT.zip` runs a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA 2026). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
 
 ### What the gym still gets wrong (2026-11-02)
 
@@ -123,7 +123,7 @@ The observation carries what is still in flight, so the problem stays Markov und
 
 ## Two physics models, mixed
 
-70 % of episodes use the twin and 30 % use `MODEL_EMPIRICAL`, a port of the first gym's KS + slide model (`race_env.py`, on `main` up to c49e889). A policy has to drive both, so it cannot exploit a mistake only one of them makes. `train_v2/evaluate.py` gates on both.
+70 % of episodes use the twin and 30 % use `MODEL_EMPIRICAL`, a port of the first gym's KS + slide model (`race_env.py`, on `main` up to c49e889). A policy has to drive both, so it cannot exploit a mistake only one of them makes. `train/evaluate.py` gates on both.
 
 ## Tracks, so the policy learns driving and not one track
 

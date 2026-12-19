@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Compare five versions of the recipe with short runs, one change at a time, 3 seeds each. From rl-racer/gym:
 #
-#   START=18:00 bash train_v2/compare.sh               # waits until 18:00 today, then about 12.5 h on an M3 Pro
-#   SMOKE=1 bash train_v2/compare.sh                   # rehearsal of every step with tiny numbers
+#   START=18:00 bash train/compare.sh               # waits until 18:00 today, then about 12.5 h on an M3 Pro
+#   SMOKE=1 bash train/compare.sh                   # rehearsal of every step with tiny numbers
 #
 #   base       run11's recipe
-#   memory     + a short memory (../env_v2/README.md)
+#   memory     + a short memory (../env/README.md)
 #   dead       + dead ends on 40 % of the layouts (../track_bank/README.md)
 #   practice   + half the episodes on the tracks it crashes on most
 #   fast       time costs 1.0 a step (run10's value) instead of 0.3
@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 export PY=${PY:-python3} WORKERS=${WORKERS:-10} STEPS=${STEPS:-10000000}
 SET=${SET:-compare}; SEEDS_ALL=${SEEDS:-"0 1 2"}; VERSIONS=${VERSIONS:-"base memory dead practice fast"}; JIT=3; LIMIT=""
 if [ "${SMOKE:-0}" = 1 ]; then SET=smoke_$SET; WORKERS=4; STEPS=120000; SEEDS_ALL=0; JIT=1; LIMIT="--limit 4"; fi
-RUNS=train_v2/runs; LOGS=$RUNS/logs/$SET
+RUNS=train/runs; LOGS=$RUNS/logs/$SET
 mkdir -p "$LOGS"
 rm -f "$LOGS/finished"
 command -v caffeinate >/dev/null && caffeinate -ims -w $$ &
@@ -46,14 +46,14 @@ train() {                                                                # versi
   [ -n "${COMMANDS:-}" ] || log "train $1, seed $2"
   TAG=${SET}_$1 SEEDS=$2 MEMORY=$MEM DEAD=$DEAD PRACTICE=$PRACTICE TIME_PENALTY=$TIMEP EVAL=0 PRE=0 PARALLEL=0 \
     COMMANDS=${COMMANDS:-} \
-    bash train_v2/train_bank.sh >/dev/null 2>&1
+    bash train/train_bank.sh >/dev/null 2>&1
 }
 
 if [ "${ALL_AT_ONCE:-0}" = 1 ]; then
   COMMANDS=$LOGS/commands; : > "$COMMANDS"
   for s in $SEEDS_ALL; do for v in $VERSIONS; do train "$v" "$s"; done; done
   log "train all at once"
-  OMP_NUM_THREADS=1 $PY -u train_v2/train_many.py "$COMMANDS" > "$LOGS/train_many.log" 2>&1 || log "some runs FAILED, see $LOGS/train_many.log"
+  OMP_NUM_THREADS=1 $PY -u train/train_many.py "$COMMANDS" > "$LOGS/train_many.log" 2>&1 || log "some runs FAILED, see $LOGS/train_many.log"
   COMMANDS=""
 fi
 
@@ -68,9 +68,9 @@ for s in $SEEDS_ALL; do
   [ -n "$fin" ] || continue
   log "score seed $s"
   # shellcheck disable=SC2086
-  OMP_NUM_THREADS=1 $PY -u train_v2/evaluate_bank.py $fin --groups val,val_concave_dead,val_hairpin_dead,hard,real \
+  OMP_NUM_THREADS=1 $PY -u train/evaluate_bank.py $fin --groups val,val_concave_dead,val_hairpin_dead,hard,real \
     --jitter $JIT --out "$LOGS/scores_s$s.json" $LIMIT > "$LOGS/scores_s$s.log" 2>&1 || log "scoring seed $s FAILED"
-  $PY train_v2/compare_versions.py "$LOGS"/scores_s*.json > "$LOGS/comparison.md" 2>> "$LOGS/progress.log" \
+  $PY train/compare_versions.py "$LOGS"/scores_s*.json > "$LOGS/comparison.md" 2>> "$LOGS/progress.log" \
     && log "results so far in $LOGS/comparison.md"
 done
 log "done"

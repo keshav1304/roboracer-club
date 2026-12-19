@@ -1,9 +1,9 @@
 """Deterministic evaluation of checkpoints on tracks they never trained on, and picking the best seed.
 
-  python train_v2/evaluate_bank.py train_v2/runs/X/final.zip train_v2/runs/Y/final.zip            # 200 validation entries
-  python train_v2/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard             # an exported policy
-  python train_v2/evaluate_bank.py ... --groups val,hard,icra --out results.json
-  python train_v2/evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
+  python train/evaluate_bank.py train/runs/X/final.zip train/runs/Y/final.zip            # 200 validation entries
+  python train/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard             # an exported policy
+  python train/evaluate_bank.py ... --groups val,hard,icra --out results.json
+  python train/evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
 
 Every entry: the policy drives 3 laps from a fixed start (on generated tracks the middle of their longest straight)
 with nominal physics (no randomisation) on the twin model,
@@ -30,7 +30,7 @@ from multiprocessing import Pool
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))                 # bank.py and the generators
 
 import bank as B                                                          # noqa: E402

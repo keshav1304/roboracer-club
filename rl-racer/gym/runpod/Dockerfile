@@ -1,4 +1,4 @@
-# CPU image for env_v2 training. The sim is LiDAR ray casting + numba physics, so CPU cores are what matter;
+# CPU image for gym training. The sim is LiDAR ray casting + numba physics, so CPU cores are what matter;
 # a RunPod CPU pod with 16 to 32 vCPU is the right shape, a GPU pod would sit idle.
 #   docker build -t penn-roboracer/rl-v2 -f rl-racer/gym/runpod/Dockerfile .      (from the repo root)
 FROM python:3.12-slim

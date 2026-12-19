@@ -1,4 +1,4 @@
-"""Hard-track generator for Nathaniel's training runs (own copy; Rubi's env_v2/tracks.py is untouched).
+"""Hard-track generator for Nathaniel's training runs (own copy; Rubi's env/tracks.py is untouched).
 
 Why. Rubi's 200 generated tracks never get a corner tighter than 0.66 m, and none has the ICRA shape: long
 straights, then a hairpin. This file keeps Rubi's generator as the "standard" tracks (same seeds, so the same
@@ -11,7 +11,7 @@ straights, then a hairpin. This file keeps Rubi's generator as the "standard" tr
 
     python hard_tracks.py --build 200 40     # write 200 standard + 40 hard tracks into hard_tracks_cache/
     python hard_tracks.py --preview          # print stats of the hard tracks, no files written
-Files use the gym's track format (same as Rubi's), so env_v2 can load the folders.
+Files use the gym's track format (same as Rubi's), so env/ can load the folders.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ CACHE = os.environ.get('HARD_TRACK_CACHE', os.path.join(HERE, 'hard_tracks_cache
 RES = 0.05
 
 
-# ---- copied from Rubi's env_v2/tracks.py (geometry helpers, standard generator, raster writer) ----------
+# ---- copied from Rubi's env/tracks.py (geometry helpers, standard generator, raster writer) ----------
 def resample(p, h=0.1):
     q = np.vstack([p, p[:1]])
     sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])

@@ -29,11 +29,11 @@ python track_bank/hairpin_tracks.py --preview 24
 python track_bank/view_tracks.py policies/rl_policy_run11_s0_ema.npz hairpin_styled_0123 concave_0062   # watch it drive
 ```
 
-Tracks are built from fixed seeds, so every machine gets the same ones. They are not committed. If you change a generator, delete its `*_cache/` folder here and `../env_v2/tracks/generated/teacher/`.
+Tracks are built from fixed seeds, so every machine gets the same ones. They are not committed. If you change a generator, delete its `*_cache/` folder here and `../env/tracks/generated/teacher/`.
 
 ## Scores
 
-Clean 3-lap runs from a fixed start, nominal physics, from `train_v2/evaluate_bank.py` on 2026-12-17.
+Clean 3-lap runs from a fixed start, nominal physics, from `train/evaluate_bank.py` on 2026-12-17.
 
 | Policy | Validation (520) | Hard (40) | ICRA 2026 | IROS 2026 |
 |---|---|---|---|---|
@@ -43,4 +43,4 @@ Clean 3-lap runs from a fixed start, nominal physics, from `train_v2/evaluate_ba
 
 Repeating a run with small changes to the start moves the validation score by about 4, so smaller gaps mean nothing. The IROS 2026 column is one run each. Over 40 runs of 10 laps, with delays and late steps, the three finish 39, 40 and 16.
 
-**Still unsolved:** narrowing dead ends next to the real road. Every policy trained on this bank drives into the one on ICRA 2026. See [the run 7 notes](../train_v2/notes/run7.md).
+**Still unsolved:** narrowing dead ends next to the real road. Every policy trained on this bank drives into the one on ICRA 2026. See [the run 7 notes](../train/notes/run7.md).

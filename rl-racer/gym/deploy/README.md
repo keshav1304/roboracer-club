@@ -1,12 +1,12 @@
 # Deploy, running a policy in AutoDRIVE
 
-Owner Rishabh. The node that runs an env_v2 policy in AutoDRIVE; `rl_policy_v2_margin_s1_27M.npz` ran 10 clean laps on the ICRA 2026 track with it at 11.24 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
+Owner Rishabh. The node that runs a gym policy in AutoDRIVE; `rl_policy_v2_margin_s1_27M.npz` ran 10 clean laps on the ICRA 2026 track with it at 11.24 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
 
 | File | What it is |
 |---|---|
-| `rl_deploy_node_v2.py` | ROS 2 node that runs a policy file from `../policies/` (or `../train_v2/export_policy.py`). LiDAR and odometry in, steering and throttle commands out, at 20 Hz on the simulator clock. numpy only, no torch |
-| `icra_club_line.npz` | the club line on the ICRA 2026 track with the pure pursuit speed plan (x1.15), for the probes and `../env_v2/validate_v2.py` |
-| `probe/` | short scripted AutoDRIVE tests that measure what env_v2 still guesses, and their analysis |
+| `rl_deploy_node_v2.py` | ROS 2 node that runs a policy file from `../policies/` (or `../train/export_policy.py`). LiDAR and odometry in, steering and throttle commands out, at 20 Hz on the simulator clock. numpy only, no torch |
+| `icra_club_line.npz` | the club line on the ICRA 2026 track with the pure pursuit speed plan (x1.15), for the probes and `../env/validate_v2.py` |
+| `probe/` | short scripted AutoDRIVE tests that measure what the gym still guesses, and their analysis |
 | `tools/physics_test_node.py` | the node with extra physics logging |
 | `tools/status.py` | prints the car's pose, speed, laps and collision count once. Quick check that the bridge is talking |
 | `tools/reset.py` | zeroes both commands and puts the car back at the spawn (`--stop-only` just stops it) |
@@ -59,7 +59,7 @@ The node stops on its own after `--laps` laps or `--max-contacts` wall contacts,
 
 ## What happens every control step
 
-The observation and action contract is in the node's docstring and in `../env_v2/contract.py`: 108 LiDAR bins (plus 108 min-pooled bins and an optional short memory, depending on the policy file's `obs_version`), speed, the last commands, yaw rate and two accelerations in; steering scaled by the steering envelope at the current speed, and throttle 0 to 0.32 (or 0, which brakes all four wheels), out. If you rewrite the node, compare its observations with `contract.build_observation` on the same inputs; the memory test in `../env_v2/test_v2.py` does this for the node's own copy.
+The observation and action contract is in the node's docstring and in `../env/contract.py`: 108 LiDAR bins (plus 108 min-pooled bins and an optional short memory, depending on the policy file's `obs_version`), speed, the last commands, yaw rate and two accelerations in; steering scaled by the steering envelope at the current speed, and throttle 0 to 0.32 (or 0, which brakes all four wheels), out. If you rewrite the node, compare its observations with `contract.build_observation` on the same inputs; the memory test in `../env/test_v2.py` does this for the node's own copy.
 
 ## Pitfalls we hit
 
@@ -76,4 +76,4 @@ The observation and action contract is in the node's docstring and in `../env_v2
 
 `rl_run_TAG.npz` has `rows` and `cols`. Columns are `t` (wall s), `sim_t` (simulator s), `x`, `y`, `yaw`, `v`, `yaw_rate`, `act_steer`, `act_thr` (raw policy output), `steer_cmd`, `thr_cmd` (what was sent) and `col` (collision counter, -1 before the first message).
 
-To make your own policy file, see `../train_v2/export_policy.py`. The AutoDRIVE limits behind the envelope, the shield and the power limit are in `../env_v2/AUTODRIVE_PHYSICS.md`.
+To make your own policy file, see `../train/export_policy.py`. The AutoDRIVE limits behind the envelope, the shield and the power limit are in `../env/AUTODRIVE_PHYSICS.md`.

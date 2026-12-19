@@ -1,9 +1,9 @@
-"""PPO on env_v2, started from the teacher. The setup for the end to end (fully RL) policy.
+"""PPO on the gym (../env), started from the teacher. The setup for the end to end (fully RL) policy.
 
 Nathaniel's changes to Rubi's first version:
 - --bank varied (default): each worker trains on its own disjoint slice of the 1200 training entries in
   ../track_bank/bank.py (300 layouts: concave and hairpin, plain and restyled walls). --bank smooth keeps the 200 generated
-  tracks of env_v2/tracks.py plus the practice track.
+  tracks of env/tracks.py plus the practice track.
 - --bc-speed: the teacher drives at this share of its planned speed during behaviour cloning (default 0.85;
   the first concave run used 0.72), so the policy learns the teacher's braking points near race pace.
 - --stop-at: stop once this many steps are done, with the learning rate and shaping still scheduled over --steps.
@@ -11,17 +11,17 @@ Nathaniel's changes to Rubi's first version:
   adds the steps already done to the total, so the learning rate carries on as if it were one 50M run.
 - --dead-ends 0.4: that share of the training layouts get dead ends in their walls (../track_bank/bank.py).
 - --practice 0.5: after cloning, that share of the episodes go to the tracks the policy crashes on most
-  (env_v2 set_practice). The final crash rate of every track is saved as practice.json.
+  (set_practice in env/race_env_v2.py). The final crash rate of every track is saved as practice.json.
 - --resume also reseeds the model, so two branches from the same checkpoint with the same --seed differ only
   in what --cfg changes.
 
 Usage (from rl-racer/gym):
-  python train_v2/train.py --name e2e_s0 --seed 0 --steps 40000000              # the default recipe
-  python train_v2/train.py --name smoke --steps 200000 --workers 4 --bc-steps 20000 --gen 8   # quick check
-  python train_v2/train.py --name e2e_s0_more --resume train_v2/runs/e2e_s0/final.zip --steps 20000000
-  tensorboard --logdir train_v2/runs/tb
+  python train/train.py --name e2e_s0 --seed 0 --steps 40000000              # the default recipe
+  python train/train.py --name smoke --steps 200000 --workers 4 --bc-steps 20000 --gen 8   # quick check
+  python train/train.py --name e2e_s0_more --resume train/runs/e2e_s0/final.zip --steps 20000000
+  tensorboard --logdir train/runs/tb
 
-The recipe, in order (README.md in env_v2 explains why each part is there):
+The recipe, in order (env/README.md explains why each part is there):
 1. Build the generated tracks once (--gen of them, default 200) so the workers do not race to build them.
 2. Behaviour cloning. The teacher (pure pursuit on each track's minimum-curvature line) drives the training
    envs with some action noise (so we also see recoveries), the actor learns its actions and the critic
@@ -29,7 +29,7 @@ The recipe, in order (README.md in env_v2 explains why each part is there):
 3. PPO, gamma 0.995 (10 s of look-ahead, so a wide corner entry that pays off on the next straight counts),
    with the shaping toward the teacher's line turned down from --shaping to 0 over the first 30 %.
 4. Every --eval-every steps: ICRA (never trained on) on both physics models from the spawn. Best-by-ICRA and
-   periodic checkpoints are saved; pick the final one with train_v2/evaluate.py, not by reward.
+   periodic checkpoints are saved; pick the final one with train/evaluate.py, not by reward.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ import time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))                 # bank.py and the generators
 
 import torch                                                            # noqa: E402
@@ -334,7 +334,7 @@ if __name__ == '__main__':
     ap.add_argument('--cfg', default='{}', help='JSON of make_env overrides on top of the preset')
     ap.add_argument('--bank', choices=('varied', 'smooth'), default='varied',
                     help='varied: ../track_bank, a disjoint slice of its training entries per worker. smooth: the '
-                         'generated tracks of env_v2/tracks.py')
+                         'generated tracks of env/tracks.py')
     ap.add_argument('--dead-ends', type=float, default=0.0, help='share of the training layouts with dead ends '
                     '(--bank varied)')
     ap.add_argument('--practice', type=float, default=0.0, help='share of episodes on the tracks that crash most')

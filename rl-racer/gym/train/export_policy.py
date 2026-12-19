@@ -1,6 +1,6 @@
-"""SB3 checkpoint -> .npz the v2 deploy node reads (numpy only, no torch), with the env_v2 contract inside.
+"""SB3 checkpoint -> .npz the v2 deploy node reads (numpy only, no torch), with the gym contract inside.
 
-Usage (from rl-racer/gym):  python train_v2/export_policy.py train_v2/runs/NAME/best_icra.zip deploy/rl_policy_v2.npz
+Usage (from rl-racer/gym):  python train/export_policy.py train/runs/NAME/best_icra.zip deploy/rl_policy_v2.npz
 Checks the numpy actor against SB3 on random observations before writing.
 """
 import json
@@ -10,7 +10,7 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 
 import contract as C                         # noqa: E402
 
@@ -40,7 +40,7 @@ def export(ckpt, out):
     cfg_path = os.path.join(os.path.dirname(ckpt), 'cfg.json')
     cfg = open(cfg_path).read() if os.path.isfile(cfg_path) else '{}'
     np.savez(out, **W, **meta, residual=0.0, steer_residual=0.0,
-             source=f'env_v2 end to end PPO, {os.path.basename(os.path.dirname(ckpt))}/{os.path.basename(ckpt)}',
+             source=f'gym end to end PPO, {os.path.basename(os.path.dirname(ckpt))}/{os.path.basename(ckpt)}',
              train_cfg=json.dumps(json.loads(cfg)))
     print(f'wrote {out} (obs {model.observation_space.shape[0]}, contract v{meta["obs_version"]}, {spec}), '
           'numpy actor matches SB3')

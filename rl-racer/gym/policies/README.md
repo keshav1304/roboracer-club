@@ -1,17 +1,17 @@
 # Policies
 
-End to end policies trained on env_v2 (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train_v2/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
+End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
 ## rl_policy_v2_s0_8M.npz
 
-End to end PPO on env_v2 ([../env_v2/README.md](../env_v2/README.md)). LiDAR, speed and the last action go in, steering and throttle come out. There is no pure pursuit underneath and no race line in the input. It is the first end to end policy that has finished clean laps in AutoDRIVE.
+End to end PPO in the gym ([../env/README.md](../env/README.md)). LiDAR, speed and the last action go in, steering and throttle come out. There is no pure pursuit underneath and no race line in the input. It is the first end to end policy that has finished clean laps in AutoDRIVE.
 
 | | |
 |---|---|
-| Training | `train_v2/train.py --preset e2e_v2 --seed 0 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'`, 15 workers on a RunPod CPU pod, checkpoint at 8M steps |
+| Training | `train/train.py --preset e2e_v2 --seed 0 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'`, 15 workers on a RunPod CPU pod, checkpoint at 8M steps |
 | ICRA 2026 in training | half of all episodes run on ICRA 2026 as raced, the other half on 200 generated tracks plus practice, mirrored and reversed |
-| Gates (`train_v2/evaluate.py`) | ICRA 2026 clean on both models, 11.11 s twin and 11.23 s empirical. Randomised physics 6/20 crashed with timing off and 4/20 with timing on (P5 6/20 and 13/20). Delay tolerance 70 ms. Unseen tracks 9/10 clean |
-| In AutoDRIVE (Rubi's Mac) | 19 laps tried in seven runs, 11 clean, one full clean 3 lap run, fastest 10.797 s (P5 best 11.455). Most failures were spins in the corner before the start straight. After one spin it drove the track backwards for two laps (it only sees LiDAR and trained on reversed tracks too). The cause is in [../env_v2/README.md](../env_v2/README.md#refit-2026-11-01) |
+| Gates (`train/evaluate.py`) | ICRA 2026 clean on both models, 11.11 s twin and 11.23 s empirical. Randomised physics 6/20 crashed with timing off and 4/20 with timing on (P5 6/20 and 13/20). Delay tolerance 70 ms. Unseen tracks 9/10 clean |
+| In AutoDRIVE (Rubi's Mac) | 19 laps tried in seven runs, 11 clean, one full clean 3 lap run, fastest 10.797 s (P5 best 11.455). Most failures were spins in the corner before the start straight. After one spin it drove the track backwards for two laps (it only sees LiDAR and trained on reversed tracks too). The cause is in [../env/README.md](../env/README.md#refit-2026-11-01) |
 
 The Mac was heavily loaded during the first runs (load average 130 to 218, 11 to 13 control steps per run more than 100 ms late), but the spins also happened at low load. Use `rl_policy_v2_refit_s0_12M.npz` below instead.
 
@@ -25,7 +25,7 @@ python3 rl_deploy_node_v2.py rl_policy_v2_s0_8M.npz --laps 3 --tag v2_s0_8M
 python3 rl_deploy_node_v2.py rl_policy_v2_s0_8M.npz --laps 10 --tag v2_s0_8M_10
 ```
 
-The node prints late steps at the end. If there are more than a handful, the result says more about the machine than the policy. To watch it in the gym first, run `python3 train_v2/view_icra.py policies/rl_policy_v2_s0_8M.npz` from `rl-racer/gym`.
+The node prints late steps at the end. If there are more than a handful, the result says more about the machine than the policy. To watch it in the gym first, run `python3 train/view_icra.py policies/rl_policy_v2_s0_8M.npz` from `rl-racer/gym`.
 
 ## rl_policy_run11_s0_ema.npz and rl_policy_run7_L_50M.npz
 
@@ -40,11 +40,11 @@ The end to end policies that drive the most unseen tracks. Both trained for 50M 
 | ICRA 2025 in AutoDRIVE | not run | 3 of 3 clean, 11.6 to 11.8 s a lap |
 | CDC 2024 in AutoDRIVE | not run | 0 of 3 |
 
-What each run changed is in [../train_v2/notes/](../train_v2/notes/). On ICRA 2026, use `rl_policy_v2_margin_s1_27M` below.
+What each run changed is in [../train/notes/](../train/notes/). On ICRA 2026, use `rl_policy_v2_margin_s1_27M` below.
 
 ## rl_policy_v2_margin_s1_27M.npz
 
-The end to end policy to use on ICRA 2026. It continues `rl_policy_v2_refit_s0_12M` with two extra crash rules in training, no full throttle while turning hard and a 0.08 m wall margin around the car (see [../env_v2/README.md](../env_v2/README.md#power-rule-and-wall-margin-2026-11-02)).
+The end to end policy to use on ICRA 2026. It continues `rl_policy_v2_refit_s0_12M` with two extra crash rules in training, no full throttle while turning hard and a 0.08 m wall margin around the car (see [../env/README.md](../env/README.md#power-rule-and-wall-margin-2026-11-02)).
 
 | | |
 |---|---|
@@ -75,11 +75,11 @@ Keep AutoDRIVE in the background while it drives (another app in front) and chec
 
 ## rl_policy_v2_refit_s0_12M.npz
 
-The same end to end setup, continued from `rl_policy_v2_s0_8M` on the refit env_v2 (envelope 0.82 instead of 0.95, twin refit to AutoDRIVE replays, see [../env_v2/README.md](../env_v2/README.md#refit-2026-11-01)). Replaced by `rl_policy_v2_margin_s1_27M`.
+The same end to end setup, continued from `rl_policy_v2_s0_8M` on the refit gym (envelope 0.82 instead of 0.95, twin refit to AutoDRIVE replays, see [../env/README.md](../env/README.md#refit-2026-11-01)). Replaced by `rl_policy_v2_margin_s1_27M`.
 
 | | |
 |---|---|
-| Training | `train_v2/train.py --resume <the 8M checkpoint> --device mps --seed 0 --workers 8 --steps 12000000 --preset e2e_v2 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'` on a Mac (networks on the GPU), checkpoint at 12M steps (4M after the resume), two seeds in 77 minutes |
+| Training | `train/train.py --resume <the 8M checkpoint> --device mps --seed 0 --workers 8 --steps 12000000 --preset e2e_v2 --gen 200 --holdout none --cfg '{"focus_track": "icra", "focus_share": 0.5}'` on a Mac (networks on the GPU), checkpoint at 12M steps (4M after the resume), two seeds in 77 minutes |
 | Gates | ICRA 2026 clean on both models, 11.12 s. Randomised physics 0/20 crashed with timing off and 3/20 with timing on. Delay tolerance 90 ms. Unseen tracks 10/10. One of 2 checkpoints out of 24 that pass every gate |
 | In AutoDRIVE (Rubi's Mac) | 18 laps tried in five runs, 11 clean, fastest clean lap 10.955 s. The first 3 lap run was all clean (11.918, 11.203 s); the next three 3 lap runs each touched the wall once or twice. 0 to 9 late steps per run (during the 9 a viewer app was open on the same Mac) |
 

@@ -1,5 +1,5 @@
 """Track generator that wraps a k-nearest-neighbours concave hull around random points. Our own file; Rubi's
-generator (env_v2/tracks.py) wraps a convex hull instead and pushes the edge midpoints in and out.
+generator (env/tracks.py) wraps a convex hull instead and pushes the edge midpoints in and out.
 
 Follows the idea in https://www.statox.fr/posts/2021/10/race_generator/ (the article gives no numbers, so every
 threshold below is ours):
@@ -32,7 +32,7 @@ MIN_VERTICES = 7
 MIN_ANGLE = 40.0            # degrees; a vertex sharper than this is dropped
 MIN_RADIUS = 0.45           # m; tightest centre-line corner kept after smoothing (Rubi's limit; ICRA's hairpin is 0.49 m)
 
-# the car, copied from Rubi's env_v2/contract.py. Equal front and rear overhangs are our assumption
+# the car, copied from Rubi's env/contract.py. Equal front and rear overhangs are our assumption
 WHEELBASE, CAR_LENGTH, CAR_WIDTH, MAX_STEER = 0.33, 0.58, 0.31, np.radians(30.0)
 FRONT = WHEELBASE + 0.5 * (CAR_LENGTH - WHEELBASE)          # rear axle to front bumper
 R_CAR = WHEELBASE / np.tan(MAX_STEER)                       # tightest circle the rear axle can drive, ~0.57 m

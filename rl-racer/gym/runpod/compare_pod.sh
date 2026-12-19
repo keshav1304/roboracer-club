@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# train_v2/compare.sh on a RunPod CPU pod with 32 vCPU (cpu5c), all 15 runs side by side. From rl-racer/gym on a pod with
+# train/compare.sh on a RunPod CPU pod with 32 vCPU (cpu5c), all 15 runs side by side. From rl-racer/gym on a pod with
 # Ubuntu 24.04 and Python 3.12:
 #
 #   bash runpod/compare_pod.sh
@@ -8,7 +8,7 @@
 # made 3,900 steps/s together, where one alone makes 1,750. Check the pod's speed first, as hosts are shared: one we
 # got ran 40 times slower than the next.
 #
-# Copy train_v2/runs/ back before deleting the pod. On the machine you copy it to, compare.sh skips finished runs.
+# Copy train/runs/ back before deleting the pod. On the machine you copy it to, compare.sh skips finished runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VENV=${VENV:-/opt/rl}
@@ -22,4 +22,4 @@ if [ ! -f "$VENV/ready" ]; then
   touch "$VENV/ready"
 fi
 export PY=$VENV/bin/python ALL_AT_ONCE=1
-exec bash train_v2/compare.sh
+exec bash train/compare.sh

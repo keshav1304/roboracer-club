@@ -5,7 +5,7 @@ check the teacher at the cloning speed drives every entry cleanly, since that is
   python track_bank/precompute.py --speed 0.72 --procs 12
   python track_bank/precompute.py --dead-ends 0.4  # also the tracks with dead ends (training share, and validation)
 
-Teacher lines are cached in env_v2/tracks/generated/teacher under each track's name and point count. If a
+Teacher lines are cached in env/tracks/generated/teacher under each track's name and point count. If a
 generator or wall_styles.py changes, delete that folder, or a track with an unchanged point count reuses a stale
 line (styled tracks keep their plain twin's path, so their line also depends on the walls).
 """
@@ -19,7 +19,7 @@ import time
 from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'env_v2'))
+sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 sys.path.insert(0, HERE)
 
 import bank as B                                                          # noqa: E402

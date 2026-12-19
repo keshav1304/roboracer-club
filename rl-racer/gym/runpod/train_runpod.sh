@@ -8,7 +8,7 @@
 #   git clone https://github.com/keshav1304/roboracer-club && cd roboracer-club
 #   SETUP=1 bash rl-racer/gym/runpod/train_runpod.sh
 #
-# Each seed needs 12 cores. With enough of them all seeds run at once. Every setting of train_v2/train_bank.sh works.
+# Each seed needs 12 cores. With enough of them all seeds run at once. Every setting of train/train_bank.sh works.
 # Writes to /workspace (RunPod's persistent volume): track_cache/ and runs/ (checkpoints, logs/TAG/ with the scores).
 # TensorBoard:  tensorboard --logdir /workspace/runs/tb --bind_all
 set -euo pipefail
@@ -33,8 +33,8 @@ export PARALLEL=${PARALLEL:-0}
 
 cd rl-racer/gym
 mkdir -p "$OUT/runs"
-ln -sfn "$OUT/runs" train_v2/runs
+ln -sfn "$OUT/runs" train/runs
 echo "== $(nproc) cores, seeds [$SEEDS], all at once: $PARALLEL"
 echo "== checking the physics against AutoDRIVE first"
-(cd env_v2 && $PY test_v2.py)
-bash train_v2/train_bank.sh
+(cd env && $PY test_v2.py)
+bash train/train_bank.sh

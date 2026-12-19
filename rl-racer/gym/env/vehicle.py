@@ -1,4 +1,4 @@
-"""Vehicle physics for env_v2. Two models of the same AutoDRIVE car, trained on together.
+"""Vehicle physics for the gym. Two models of the same AutoDRIVE car, trained on together.
 
 MODEL_TWIN, a physics model built from AutoDRIVE's own source, with the free numbers fitted to our logs.
 MODEL_EMPIRICAL, the KS + slide model of the first gym's race_env.py (on main up to c49e889), ported as is.
