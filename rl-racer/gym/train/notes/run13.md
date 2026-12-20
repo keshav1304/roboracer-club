@@ -57,3 +57,54 @@ Late steps: 0-1 per attempt.
 - **About 4 % slower than run11** on IROS 2026 and the practice track, matching the gym.
 - The gym still predicts AutoDRIVE closely (IROS 2026 about 1 % faster in AutoDRIVE, as with run11), so AutoDRIVE
   fine-tuning is still not needed for reliability. The remaining work is lap time.
+
+## Test on every AutoDRIVE competition track, against pure pursuit (2026-12-20)
+
+The test set is every competition track with a macOS AutoDRIVE build: 2026 ICRA, IROS and practice, 2025 ICRA and
+CDC-TF (AutoDRIVE-RoboRacer-Sim-Racing releases) and 2024 IROS and CDC (the older AutoDRIVE-F1TENTH-Sim-Racing
+releases). The 2024 and 2025 practice builds are the same practice track, so only the 2026 one is used. None of these
+tracks was trained on.
+
+**RL:** `rl_policy_run13_s1_ema`, 3 attempts of 10 laps from the spawn, headless, as above. On the 2024 and 2025
+builds laps come from the simulator's own lap counter (`--track none`), so every listed time is a flying lap.
+
+**Pure pursuit on a race line** (tools and maps in [../../benchmark/](../../benchmark/README.md)): the gym's teacher (`env/teacher.py`: minimum-curvature line 0.35 m from the walls,
+speed plan from the grip limit, pure pursuit), driven in AutoDRIVE through the same control path as the policy, with
+the simulator's true pose. It needs the walls in AutoDRIVE's own coordinates:
+- ICRA 2026 and IROS 2026: the gym's maps.
+- Practice: recorded in AutoDRIVE with `autodrive/rl/record_centerline.py`. The gym's practice copy turned out to be
+  about 0.45 m off from AutoDRIVE near the start (pure pursuit on it hit the wall at once) and wider than the real
+  track. The policies never use it in AutoDRIVE, so no RL result changes.
+- ICRA 2025, CDC-TF 2025, IROS 2024, CDC 2024: the 3D track models from AutoDRIVE-RoboRacer-Racetracks, sliced at
+  wall height and placed by fitting to AutoDRIVE LiDAR (median wall error 5-9 cm where full LiDAR exists) or to
+  driven paths (CDC 2024), with centre lines from the gym's `build_from_map`.
+
+Speed: the planned speeds x1.0, x1.1, x1.2 (1 attempt of 3 laps each, x0.9 and x0.8 if x1.0 crashed); the fastest
+clean setting then ran 3 attempts of 10 laps. If that crashed, the next slower one.
+
+| Track | RL clean laps | RL flying lap, mean (best) | Pure pursuit speed | PP clean laps | PP flying lap, mean (best) |
+|---|---|---|---|---|---|
+| ICRA 2026 | 30 / 30 | 11.58 s (11.35) | x1.0 (x1.1 crashed) | 30 / 30 | **10.67 s (10.65)** |
+| IROS 2026 | 30 / 30 | 9.60 s (9.45) | x1.0 (x1.1 crashed within 10 laps) | 30 / 30 | **9.36 s (9.35)** |
+| Practice | 30 / 30 | 6.70 s (6.60) | x1.1 (x1.2 crashed) | 30 / 30 | **6.09 s (6.05)** |
+| ICRA 2025 | 30 / 30 | **11.42 s (11.25)** | x0.9 (x1.0 crashed at 48 m) | 30 / 30 | 12.22 s (12.20) |
+| CDC 2024 | 21 / 30 | 11.35 s (10.55), 10.5 to 13.0 | x1.0 (x1.1 crashed) | 30 / 30 | **9.45 s (9.45)** |
+| CDC-TF 2025 | 0 / 30 | stalls 26.8 m in, all 3 attempts | none clean at x0.8 to x1.0 | 0 | crashes 28-29 m in |
+| IROS 2024 | 0 / 30 | crashes 14.7-18.2 m in, all 3 attempts | none clean, even at x0.5 | 0 | crashes at the round section |
+
+Late steps: 0-2 per attempt in every run. CDC 2024's pure pursuit ran on a line built from an earlier cut of the same driven lap (44.8 m; the committed one is 44.7 m, planned lap 9.33 s instead of 9.37 s). CDC 2024 RL: attempt 1 stalled after 1 lap, attempts 2 and 3 ran 10 clean
+laps. IROS 2024 RL: the simulator did not reset the car after attempt 1, so attempts 2 and 3 ran in fresh sessions.
+
+- **Watched live** (an AutoDRIVE window, 2026-12-20): on CDC-TF 2025 pure pursuit hit the wall 31-33 m in and the policy stopped in the pocket about 27 m in, 3 attempts each. On IROS 2024 pure pursuit crashed 7.5 m in on its first attempt, while the policy finished 1 lap (progress 85 m) before the window was closed. Headless it crashed every time, so IROS 2024 is not hopeless for it, but one lap in a window is not a result.
+- **Both fail on the same two tracks, at the same places.** CDC-TF 2025 at the pocket behind the barrier tip, and
+  IROS 2024 at the round section, where the track turns about 180 degrees around the ends of a curved wall. Both are
+  dead-end-like features. In the gym the teacher also fails IROS 2024's exit hairpin.
+- **Where both finish, pure pursuit is faster on 4 of 5 tracks**, by 0.24 s (IROS 2026) to 1.9 s (CDC 2024) a lap.
+  The policy is faster only on ICRA 2025 (0.8 s), where pure pursuit had to slow to x0.9.
+- **The policy is less steady:** CDC 2024 laps vary by 2.4 s and one attempt stalled. Pure pursuit's laps vary by
+  0.05 s.
+- Caveats: pure pursuit gets the true pose and a race line per track, which a real car does not have, and its speed
+  was tuned per track. The policy uses LiDAR alone and was never tuned per track.
+
+Next: the clear gap is lap time and the two dead-end tracks. A single-track RL model per track would show how much of
+the gap is the general policy's.

@@ -30,6 +30,7 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
 | [train/](train/) | | PPO on the gym from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
+| [benchmark/](benchmark/) | | the test on every AutoDRIVE competition track (2024 to 2026): runs a policy or pure pursuit on a race line headless in AutoDRIVE, with the track maps in AutoDRIVE's coordinates built from the tracks' 3D models |
 | [policies/](policies/) | | trained policies and their results. `rl_policy_run13_s1_ema` is the one to use: clean on every competition track we can run in AutoDRIVE, none of them seen in training |
 | [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
 | [runpod/](runpod/) | | Dockerfile and launch scripts for training on RunPod CPU pods |
