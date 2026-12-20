@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
-# Train env_v2 policies on a RunPod CPU pod. Run from the repo root, or let the Dockerfile run it.
+# Train the current recipe on a RunPod CPU pod. Run from the repo root, or let the Dockerfile run it.
 #
-#   SEEDS="0 1 2" STEPS=40000000 bash rl-racer/gym/runpod/train_runpod.sh
+#   SEEDS="0 1 2" bash rl-racer/gym/runpod/train_runpod.sh
+#   TAG=memory MEMORY="5, 10, 20, 40" bash rl-racer/gym/runpod/train_runpod.sh
 #
 # Without Docker (a plain RunPod "Ubuntu + Python" CPU pod):
 #   git clone https://github.com/keshav1304/roboracer-club && cd roboracer-club
 #   SETUP=1 bash rl-racer/gym/runpod/train_runpod.sh
 #
-# Writes to /workspace (RunPod's persistent volume): track_cache/, runs/NAME/ (checkpoints, best_icra.zip,
-# icra_eval.jsonl, cfg.json) and logs/. TensorBoard:  tensorboard --logdir /workspace/runs/tb --bind_all
+# Each seed needs 12 cores. With enough of them all seeds run at once. Every setting of train/train_bank.sh works.
+# Writes to /workspace (RunPod's persistent volume): track_cache/ and runs/ (checkpoints, logs/TAG/ with the scores).
+# TensorBoard:  tensorboard --logdir /workspace/runs/tb --bind_all
 set -euo pipefail
-SEEDS=${SEEDS:-"0 1 2"}
-STEPS=${STEPS:-40000000}
-PRESET=${PRESET:-e2e_v2}
-GEN=${GEN:-200}
-HOLDOUT=${HOLDOUT:-icra}
-NAME=${NAME:-$(date +%m%d)_${PRESET}}
+export SEEDS=${SEEDS:-"0 1 2"}
 OUT=${OUT:-/workspace}
-NCPU=$(nproc)
-NSEED=$(echo $SEEDS | wc -w)
-WORKERS=${WORKERS:-$(( (NCPU - 1) / NSEED ))}
-[ "$WORKERS" -lt 1 ] && WORKERS=1
-export ENV_V2_TRACK_CACHE=${ENV_V2_TRACK_CACHE:-$OUT/track_cache}
+export PY=${PY:-python}
+export ENV_V2_TRACK_CACHE=${ENV_V2_TRACK_CACHE:-$OUT/track_cache/smooth}
+export CONCAVE_TRACK_CACHE=$OUT/track_cache/concave HAIRPIN_TRACK_CACHE=$OUT/track_cache/hairpin
+export STYLED_TRACK_CACHE=$OUT/track_cache/styled HARD_TRACK_CACHE=$OUT/track_cache/hard
 
 if [ "${SETUP:-0}" = "1" ]; then
   pip install torch --index-url https://download.pytorch.org/whl/cpu
@@ -30,20 +26,15 @@ if [ "${SETUP:-0}" = "1" ]; then
   (cd /opt/f1tenth_gym && git checkout bdaec14 && pip install --no-deps -e .)
 fi
 
+NSEED=$(echo $SEEDS | wc -w)
+if [ -z "${PARALLEL:-}" ] && [ "$(nproc)" -ge $(( 12 * NSEED )) ]; then PARALLEL=1; fi
+export PARALLEL=${PARALLEL:-0}
+[ "$PARALLEL" = 1 ] && export OMP_NUM_THREADS=$(( $(nproc) / NSEED ))
+
 cd rl-racer/gym
-mkdir -p "$OUT/logs" "$OUT/runs"
-ln -sfn "$OUT/runs" train_v2/runs
-echo "== $NCPU CPUs, seeds [$SEEDS], $WORKERS workers each, $STEPS steps, preset $PRESET, holdout $HOLDOUT"
-echo "== checking the physics against AutoDRIVE first (env_v2/validate_v2.py)"
-(cd env_v2 && python validate_v2.py | tee "$OUT/logs/validate_${NAME}.txt")
-echo "== building $GEN generated tracks once"
-python -c "import sys; sys.path.insert(0,'env_v2'); import tracks as T; [T.ensure_generated(i) for i in range($GEN)]"
-for s in $SEEDS; do
-  nohup python train_v2/train.py --name "${NAME}_s$s" --seed "$s" --steps "$STEPS" --workers "$WORKERS" \
-        --preset "$PRESET" --gen "$GEN" --holdout "$HOLDOUT" > "$OUT/logs/${NAME}_s$s.log" 2>&1 &
-  echo "seed $s -> $OUT/logs/${NAME}_s$s.log"
-done
-wait
-for s in $SEEDS; do
-  python train_v2/evaluate.py "train_v2/runs/${NAME}_s$s/best_icra.zip" | tee "$OUT/logs/${NAME}_s${s}_gates.txt" || true
-done
+mkdir -p "$OUT/runs"
+ln -sfn "$OUT/runs" train/runs
+echo "== $(nproc) cores, seeds [$SEEDS], all at once: $PARALLEL"
+echo "== checking the physics against AutoDRIVE first"
+(cd env && $PY test_v2.py)
+bash train/train_bank.sh

@@ -1,12 +1,13 @@
-"""Drive the AutoDRIVE car with an env_v2 policy (train_v2/export_policy.py). Needs numpy and ROS 2 only.
+"""Drive the AutoDRIVE car with a gym policy (train/export_policy.py). Needs numpy and ROS 2 only.
 
   python3 rl_deploy_node_v2.py rl_policy_v2.npz --laps 3 --tag first_try
-  --grip-shield    add P5's grip shield (off by default: v2 policies are trained without it)
+  --grip-shield    add the grip shield (coast while a corner asks for more grip than the car has; off by default:
+                   v2 policies are trained without it)
   --no-envelope    send the raw action as steering (only for policies trained with use_envelope False)
   --power-limit A  while speed x yaw rate > A m/s^2, throttle may not exceed the value that holds the current speed
                    (no extra drive force mid-corner, never 0 so the wheels do not brake). Off by default
 
-Same loop as rl_deploy_node.py (every 50 ms of SIMULATOR time, watchdog, zeros on exit, log), with the
+One step every 50 ms of SIMULATOR time, with a watchdog, zero commands on exit and a log, and the
 v2 contract from the .npz:
   observation  108 LiDAR bins, speed / 8, last steering command, last throttle action, yaw rate / 4 (from the
                change of odometry yaw over the last control step), two accelerations / 10 (from odometry speed)
@@ -40,7 +41,9 @@ ap.add_argument('--power-limit', type=float, default=0.0)
 ap.add_argument('--log-dir', default='.')
 a = ap.parse_args()
 P = dict(np.load(a.policy))
-assert int(P.get('obs_version', 1)) == 2, 'this node runs env_v2 policies; use rl_deploy_node.py for P5'
+assert int(P.get('obs_version', 1)) in (2, 3, 4), 'this node runs gym policies only'
+POOL = str(P.get('scan_pool', 'mean'))              # run11: 'meanmin' (obs v3) adds 108 min-pooled bins
+MEMORY = [int(k) for k in P.get('memory_offsets', ())]   # obs v4: past scans, this many control steps back
 HZ, DT = float(P['control_hz']), 1.0 / float(P['control_hz'])
 MAXT, MAXS, L = float(P['max_throttle']), float(P['max_steer']), float(P['wheelbase'])
 BRAKE, MIN_T = float(P['brake_zone']), float(P['min_drive_throttle'])
@@ -51,7 +54,36 @@ def preprocess_scan(ranges):
     scan = np.asarray(ranges, dtype=np.float32)
     mr = float(P['max_range'])
     scan = np.clip(np.nan_to_num(scan, nan=mr, posinf=mr, neginf=0.0), 0.0, mr)
-    return np.array([c.mean() for c in np.array_split(scan, int(P['lidar_bins']))], dtype=np.float32) / mr
+    parts = np.array_split(scan, int(P['lidar_bins']))
+    bins = [np.array([c.mean() for c in parts], dtype=np.float32) / mr]
+    if POOL == 'meanmin':
+        bins.append(np.array([c.min() for c in parts], dtype=np.float32) / mr)
+    return np.concatenate(bins)
+
+
+class ScanMemory:
+    """Copy of ScanMemory in ../env/contract.py (this file must run alone); ../env/test_v2.py compares the two."""
+
+    def __init__(self):
+        self.past = []
+
+    def update(self, ranges, x, y, yaw, speed):
+        if not MEMORY:
+            return np.zeros(0, np.float32)
+        if self.past and math.hypot(x - self.past[-1][1], y - self.past[-1][2]) > 0.5 + 0.25 * abs(speed):
+            self.past = []                           # AutoDRIVE moved the car after a wall hit
+        mr, far = float(P['max_range']), float(P['memory_dist_norm'])
+        scan = np.asarray(ranges, dtype=np.float32)
+        scan = np.clip(np.nan_to_num(scan, nan=mr, posinf=mr, neginf=0.0), 0.0, mr)
+        near = np.array([c.min() for c in np.array_split(scan, int(P['lidar_bins']))], dtype=np.float32) / mr
+        self.past = self.past[-max(MEMORY):] + [(near.reshape(-1, 2).min(1), x, y, yaw)]
+        c, s, out = math.cos(yaw), math.sin(yaw), []
+        for k in MEMORY:
+            old, px, py, pyaw = self.past[max(0, len(self.past) - 1 - k)]
+            dx, dy, turn = px - x, py - y, pyaw - yaw
+            out += [old, np.clip([(c * dx + s * dy) / far, (-s * dx + c * dy) / far,
+                                  math.atan2(math.sin(turn), math.cos(turn)) / math.pi], -1.0, 1.0)]
+        return np.concatenate(out).astype(np.float32)
 
 
 def actor(obs):
@@ -91,6 +123,7 @@ pub_s = node.create_publisher(Float32, T + 'steering_command', 1)
 rows, laps0, col0, lap_seen, hits_seen = [], None, None, 0, 0
 last_steer, last_thr_action = 0.0, -1.0
 v_hist, prev_yaw, prev_sim = None, None, None
+memory = ScanMemory()
 over, coasting, limited = 0, False, 0
 running = True
 
@@ -144,7 +177,8 @@ try:
         acc_prev = (v_hist[1] - v_hist[2]) / DT / float(P['accel_norm'])
         tail = [np.clip(v / float(P['speed_norm']), 0, 1), last_steer, last_thr_action,
                 np.clip(yaw_rate / float(P['yaw_rate_norm']), -1, 1), np.clip(acc_now, -1, 1), np.clip(acc_prev, -1, 1)]
-        obs = np.concatenate([preprocess_scan(S['scan']), np.asarray(tail, np.float32)]).astype(np.float32)
+        obs = np.concatenate([preprocess_scan(S['scan']), np.asarray(tail, np.float32),
+                              memory.update(S['scan'], p.x, p.y, yaw, v)]).astype(np.float32)
         act = actor(obs)
         steer_cmd, thr_cmd = to_commands(act, v)
         if a.grip_shield:

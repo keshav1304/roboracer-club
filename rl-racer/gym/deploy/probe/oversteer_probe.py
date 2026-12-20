@@ -6,7 +6,7 @@
 
 Why: rl_policy_v2_s0_8M spun three times in the right-hander before the start straight (club line s 34 to 40).
 Each time it entered at 5.5 to 6.3 m/s on full throttle, the car rotated faster than its steering asked for,
-the policy lifted to throttle 0 (which brakes all four wheels) and the car went round. env_v2's twin has rear
+the policy lifted to throttle 0 (which brakes all four wheels) and the car went round. The gym's twin has rear
 grip x1.25, fitted on logs where only the front ever slid, so in the gym the rear almost never lets go.
 
 Each trial resets the car, drives one lap on the club line with pure pursuit at 0.9 x its plan, then from
@@ -64,7 +64,7 @@ def analyze(paths):
         res = ('SPUN' if spun else 'clean') + (' + wall' if hit else '')
         print(f'{os.path.basename(p):34s} {str(d["mode"]):10s} {v[at]:6.2f} {v[m].max():5.2f} {p90:9.2f} '
               f'{np.nanmax(bm):8.1f} {np.nanmax(np.abs(v[m] * wz[m])):11.2f}  {onset:24s}  {res}')
-    print('ratio = measured yaw rate / v tan(steer) / L. About 0.95 is normal driving (env_v2 understeer gain),\n'
+    print('ratio = measured yaw rate / v tan(steer) / L. About 0.95 is normal driving (gym understeer gain),\n'
           'clearly above 1 means the rear is stepping out. slip = heading vs direction of travel, deg.')
 
 
@@ -215,7 +215,8 @@ if __name__ == '__main__':
     ap.add_argument('--tag', default='os')
     ap.add_argument('--timeout', type=float, default=150.0, help='real seconds per trial')
     ap.add_argument('--log-dir', default='.')
-    ap.add_argument('--policy-file', default=os.path.join(HERE, '..', 'rl_policy_P5.npz'), help='only its club line is used')
+    ap.add_argument('--policy-file', default=os.path.join(HERE, '..', 'icra_club_line.npz'),
+                help='the club line and its speed plan (any file with the ref_* fields)')
     ap.add_argument('--offset', type=float, default=0.0, help='shift the line sideways in the corner, m, + left')
     ap.add_argument('--analyze', nargs='+', metavar='NPZ')
     a = ap.parse_args()

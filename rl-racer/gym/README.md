@@ -1,10 +1,8 @@
 # RL pod
 
-On the ICRA 2026 track in AutoDRIVE, our RL policy (P5) runs 10 laps with no wall contact at 11.52 s average. Pure pursuit on the same race line, at the fastest speed we could run it without crashing, averages 12.67 s. Results, video and how we got there are in [RESULTS.md](RESULTS.md).
+An end to end RL racer: LiDAR in, steering and throttle out, no path follower underneath. The goal is one policy that races any track, so we train on generated tracks and test on tracks it has never seen.
 
-Update 2026-11-02. Our end to end PPO policy (LiDAR in, steering and throttle out, no pure pursuit underneath) now also runs 10 of 10 clean laps there, at 11.24 s average against 11.50 s for P5 and 12.66 s for pure pursuit in the same session. It is `policies/rl_policy_v2_margin_s1_27M.npz`; the results and video are in [policies/README.md](policies/README.md#rl_policy_v2_margin_s1_27mnpz).
-
-![Top-down replay of the 10-lap runs, RL P5 in red, RL P4 in blue, pure pursuit in green](media/autodrive_P5_vs_P4_vs_pp.png)
+`policies/rl_policy_run13_s1_ema.npz` is the policy to use. It trained only on generated tracks and, in AutoDRIVE on 2026-12-19, ran 30 of 30 clean laps on each of ICRA 2026 (11.58 s), IROS 2026 (9.60 s) and the practice track (6.70 s), tracks it never saw, within about 1 % of the gym's lap times ([train/notes/run13.md](train/notes/run13.md)). `policies/rl_policy_v2_margin_s1_27M.npz` is faster on ICRA 2026 (11.24 s average) but trained on that track itself. `policies/rl_policy_run11_s0_ema.npz` is about 4 % faster than run13 on IROS 2026 and practice but hits the wall on ICRA 2026. Results per policy are in [policies/README.md](policies/README.md).
 
 ## Read this first
 
@@ -15,11 +13,11 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 | Word | Meaning |
 |---|---|
 | pure pursuit | a classic path follower. It steers toward a point a little ahead on a given line |
-| club line | the team's race line for the ICRA 2026 track, `env/tracks/icra/icra_line.csv`. The env plans a speed along it from the grip limit |
+| club line | the team's race line for the ICRA 2026 track, `env/tracks/icra/icra_line.csv`. `deploy/icra_club_line.npz` holds it with the pure pursuit speed plan the physics checks use |
 | x1.15 | every speed in that plan multiplied by 1.15. Pure pursuit was clean at x1.15 and crashed at x1.20 |
-| residual policy | pure pursuit drives, and the policy only adds a small correction on top |
-| P, P2 to P5 | our residual policies, in the order we built them. P4 and P5 are the two that worked in AutoDRIVE. Both leave steering to pure pursuit and correct only the throttle. P5 was trained on the newer slide model with the grip shield inside the gym |
-| grip shield | a safety rule in the deploy node and the gym. It sets throttle to 0 while a corner asks for more grip than the car has |
+| teacher | a planned line and speed per track that the policy copies first (behaviour cloning), before PPO |
+| training tracks / test tracks | generated tracks from `track_bank/`. The test tracks are never trained on |
+| grip shield | an optional rule in the gym and the deploy node. It sets throttle to 0 while a corner asks for more grip than the car has |
 | lateral demand | the sideways acceleration the car would need to follow its wheels, v² tan(wheel angle) / wheelbase, in m/s² |
 | flying lap | any lap after lap 1. Lap 1 starts from standstill, so we compare the rest |
 | simulator clock | AutoDRIVE's own time. It runs slower than real time and its speed changes, so lap times and control timing use it |
@@ -29,27 +27,52 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 
 | Folder | Owner | What is in it |
 |---|---|---|
-| [env/](env/) | Rubi | `race_env.py`, the gym env with AutoDRIVE's physics, its tests, and `validate_vs_autodrive.py`, which checks the gym against real AutoDRIVE runs. Track files are in `env/tracks/` |
-| [train/](train/) | Nathaniel | `train.py`, `evaluate.py` and `export_policy.py` from the runs behind P5, as a starting point |
-| [deploy/](deploy/) | Rishabh | the P5 policy file and the ROS 2 node that ran it in AutoDRIVE, with the pitfalls we hit |
-| [policies/](policies/) | | other trained policies. The end to end env_v2 policies (use `rl_policy_v2_margin_s1_27M`, 10/10 clean in AutoDRIVE), R (end to end, old env, crashes on today's) and E2E_mu (end to end on Rishabh's env, not yet run in AutoDRIVE) |
-| [media/](media/) | | replay of the AutoDRIVE runs and training curves |
-| [env_v2/](env_v2/) | Rubi | the end to end env. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, on 200 generated tracks. Start with its README |
-| [train_v2/](train_v2/) | | PPO on env_v2 from a behaviour-cloned teacher, the gates a policy must pass, export |
-| [runpod/](runpod/) | | Dockerfile and launch script for training env_v2 on a RunPod CPU pod |
-| [deploy/rl_deploy_node_v2.py](deploy/rl_deploy_node_v2.py), [deploy/probe/](deploy/probe/) | | the node for env_v2 policies, and short AutoDRIVE tests that measure what env_v2 still guesses |
+| [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
+| [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
+| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
+| [benchmark/](benchmark/) | | the test on every AutoDRIVE competition track (2024 to 2026): runs a policy or pure pursuit on a race line headless in AutoDRIVE, with the track maps in AutoDRIVE's coordinates built from the tracks' 3D models |
+| [policies/](policies/) | | trained policies and their results. `rl_policy_run13_s1_ema` is the one to use: clean on every competition track we can run in AutoDRIVE, none of them seen in training |
+| [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
+| [runpod/](runpod/) | | Dockerfile and launch scripts for training on RunPod CPU pods |
+| [media/](media/) | | AutoDRIVE replays, gym races and track previews |
 
-[STRATEGIES.md](STRATEGIES.md) has every approach we trained (end to end R, T, S, X and M, and residual P to P5), how the reward got from the whiteboard to v3, and the full training log.
+The residual policy P5 (pure pursuit steering, RL correcting the throttle), the first env it trained on and its deploy node were removed on 2026-12-18. They are on `main` up to commit c49e889, under `rl-racer/gym/env`, `train` and `deploy`; those `env/` and `train/` are the old folders, not the ones here.
 
+## Setup
+
+```bash
+git clone -b dev-humble https://github.com/f1tenth/f1tenth_gym
+(cd f1tenth_gym && git checkout bdaec14 && pip install --no-deps -e .)
+pip install -r rl-racer/gym/runpod/requirements-v2.txt
+cd rl-racer/gym/env && python test_v2.py              # should end with "all checks passed"
+```
+
+The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the to-do list below).
 
 ## Quick start
 
-Install the gym and training packages first (Setup in [train/README.md](train/README.md)). Then
-
 ```bash
-cd rl-racer/gym/env && python test_race_env.py          # the env works and matches its contract
-python validate_vs_autodrive.py                    # gym vs AutoDRIVE, side by side
-cd .. && python train/evaluate.py deploy/rl_policy_P5.npz
+cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
+cd .. && bash train/train_bank.sh                     # the current recipe: 3 seeds of 50M steps, then scoring
+python train/evaluate_bank.py policies/rl_policy_run13_s1_ema.npz --groups val,hard,icra,iros_2026
 ```
 
-Running the policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
+Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
+
+## To do
+
+- **Run the simulator on the GPU (Apple MPS or NVIDIA CUDA), so thousands of cars train in parallel.** Today every car
+  is stepped one at a time on a CPU core: a 50M-step run takes about 2.5 h on an M3 Pro at about 5,900 steps/s.
+  A prototype on 2026-12-18 ported the twin physics (all 200 sub-steps of a control step in one GPU thread per car),
+  the LiDAR (one GPU thread per beam) and the 216 bins to two hand-written Metal kernels. On the M3 Pro's GPU it ran
+  0.3M (1,024 cars) to 2.1M (65,536 cars) car-steps/s, matching the CPU physics to 0.15 mm over 2 s and the LiDAR bins
+  to a median of 0 cm. Plain PyTorch ops were no faster than the CPU (one GPU launch per operation, 200 sub-steps),
+  and `torch.compile` failed on MPS, so the kernels have to be written by hand (Metal for the Mac, CUDA or
+  NVIDIA Warp for a cloud GPU). Still to do:
+  - the rest of the env on the GPU: the empirical model (30 % of episodes), randomised physics, command delays and late
+    steps, progress along the centre line, rewards and crashes, episode resets with random and corner starts, the
+    teacher's line, and loading the whole track bank into GPU memory;
+  - PPO on the GPU with its own rollout loop (the learner then sets the pace: about 1.0-1.45M samples/s per epoch on
+    MPS for our network, so roughly 10-15x faster training overall on the Mac);
+  - retuning PPO for thousands of envs (shorter rollouts per env, bigger batches), then checking the result matches
+    run11's recipe on the CPU.

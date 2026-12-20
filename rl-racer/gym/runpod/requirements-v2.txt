@@ -1,4 +1,4 @@
-# env_v2 + train_v2 (Python 3.11 to 3.13). torch comes from the CPU index in the Dockerfile / script.
+# env + train (Python 3.11 to 3.13). torch comes from the CPU index in the Dockerfile / script.
 gymnasium==0.29.1
 numpy>=1.26
 numba>=0.60

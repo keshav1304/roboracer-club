@@ -1,6 +1,6 @@
 # What the AutoDRIVE car can and cannot do
 
-Every number in `race_env.py` comes from the AutoDRIVE source or from our own runs in the ICRA 2026 build (19 logged runs, timed on the simulator clock). This page lists the limits that broke our early policies, with the evidence, so nobody has to find them again by crashing.
+Written for the first gym, `race_env.py` (removed on 2026-12-18, on `main` up to commit c49e889); `env/` carries the same limits, and its own checks are `validate_v2.py` and `test_v2.py`. Every number in `race_env.py` comes from the AutoDRIVE source or from our own runs in the ICRA 2026 build (19 logged runs, timed on the simulator clock). This page lists the limits that broke our early policies, with the evidence, so nobody has to find them again by crashing.
 
 The short version. RL drives right at whatever limit the gym gives it. Away from the limit, gym and AutoDRIVE can disagree a lot and nothing bad happens. At the limit, every small difference turns into a crash. So the job of the env is to get the limit right.
 
@@ -35,7 +35,9 @@ In normal driving the car turns 0.955 times what the wheel asks (median over all
 
 - `throttle_command` settles at 24.6 m/s per unit of throttle. 0.12 is already 3 m/s.
 - From standstill the car accelerates at about 4.7 m/s² (throttle 0.20 and 0.26 gave the same ramp) until it nears that speed.
-- Throttle 0 decelerates at 5.7 m/s² on the straight. That is the strongest braking there is, since negative throttle does nothing. Slowing from 8 to 4 m/s takes about 4.2 m.
+- Throttle 0 decelerates at about 5.5 + 0.25 × speed m/s² (6.9 on average from 8 to 4 m/s, which takes about 3.4 m). That is the strongest braking there is, since negative throttle does nothing.
+- Lifting off, any throttle that asks for less than the current speed, slows the car just as hard.
+- Both come from 111 controlled tests in six AutoDRIVE builds on 2026-12-06 ([run9 notes](../train/notes/run9.md)) and are the same in every build. The earlier figures, 5.7 m/s² and 4.2 m, were too weak. `env/` uses the new ones; the first gym's `race_env.py` had the old ones.
 - Steering costs speed, about 3 m/s² more deceleration per radian of wheel angle.
 
 ## 5. Delays
@@ -50,7 +52,7 @@ The deploy node and the env share one safety rule. When the commanded lateral de
 
 ## 7. How close the gym is now
 
-`validate_vs_autodrive.py` drives the same drivers in the gym the way they ran in AutoDRIVE.
+`validate_vs_autodrive.py` (first gym) drove the same drivers in the gym the way they ran in AutoDRIVE.
 
 | Driver | Gym (nominal) | AutoDRIVE |
 |---|---|---|

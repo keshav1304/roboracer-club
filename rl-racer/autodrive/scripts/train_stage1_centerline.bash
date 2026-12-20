@@ -7,7 +7,9 @@
 # training to 18 steps/s while episodes were 2 s long; turn them back on later), stall 10 s / 1 m,
 # wrong way 2 m, action noise 0.5, entropy bonus 0.001 falling to 0 over 5M steps.
 # Arg: a model to continue from (optional; empty starts a fresh one).
-cd "$(dirname "$0")/.." || exit 1
+# Needs SIM_EXES_NONE with all six builds in launch.local.bash, in the order of
+# launch.local.example.bash (BUILD_MIX picks builds by position in that list).
+cd "$(dirname "$0")/.." || exit 1     # the project folder, wherever it is
 mkdir -p logs
 export WATCH_WINDOW= BUILD_MIX="3 0 1 2 5 3" BUILD= TRACK=none RACE_LINE= \
     EXTRA_TRAIN_ARGS="--track cdc_tf_2025,iros_2026,icra,icra_2025,practice,cdc_tf_2025 --reward centerline --max-ey 0.4 --throttle-range 0.03 0.10 --throttle-ramp-steps 0 --stall-s 10 --stall-m 1 --wrong-way-m 2 --random-start 0 --init-std 0.5 --ent-coef 0.001 --ent-decay-steps 5000000"

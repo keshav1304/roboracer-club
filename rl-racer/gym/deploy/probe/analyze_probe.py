@@ -1,6 +1,6 @@
-"""Turn probe logs into env_v2 parameters.  python3 analyze_probe.py probe_*.npz   (numpy only)
+"""Turn probe logs into gym parameters.  python3 analyze_probe.py probe_*.npz   (numpy only)
 
-Prints, per test, the measured number and the env_v2 value it should replace (vehicle.py NOMINAL /
+Prints, per test, the measured number and the gym value it should replace (vehicle.py NOMINAL /
 DR_RANGES). Speeds and yaw rates are AutoDRIVE's odometry, times its simulator clock.
 """
 import math
@@ -31,15 +31,15 @@ def main(paths):
         if name == 'accel':
             m = (ph == 1) & (v > 0.3) & (v < 0.8 * 24.6 * 0.20)
             print(f'{p}: acceleration at throttle 0.20 {slope(t[m], v[m]):.2f} m/s^2 '
-                  f'(env_v2 total ~4.7 = a_drive 5.4 - drag 0.273 v). Settled speed {v[ph == 1][-5:].mean():.2f} m/s')
+                  f'(gym total ~4.7 = a_drive 5.4 - drag 0.273 v). Settled speed {v[ph == 1][-5:].mean():.2f} m/s')
         elif name in ('brake', 'coast'):
             m = ph == 0
             tt, vv = t[m], v[m]
             k = np.argmax(vv < vv[0] - 0.05) if np.any(vv < vv[0] - 0.05) else 0     # first effect = delay
             dec = -slope(tt[k:], vv[k:])
-            ref = 'a_brake 4.1' if name == 'brake' else 'a_eb 2.9'
+            ref = 'a_brake 5.37' if name == 'brake' else 'a_eb 5.30'
             print(f'{p}: {name} deceleration {dec:.2f} m/s^2 at ~{vv[k:].mean():.1f} m/s, '
-                  f'after {1000 * (tt[k] - tt[0]):.0f} ms (env_v2: {ref} + 0.273 v)')
+                  f'after {1000 * (tt[k] - tt[0]):.0f} ms (gym: {ref} + 0.273 v)')
         elif name == 'steer':
             m = ph >= 0
             tt, wz, st, vv = t[m], c['yaw_rate'][m], c['steer_cmd'][m], v[m]
@@ -48,7 +48,7 @@ def main(paths):
             k1 = np.argmax(np.abs(wz) > 0.3 * abs(kin[0])) if np.any(np.abs(wz) > 0.3 * abs(kin[0])) else 0
             j = np.argmax(ph[m] == 1)
             after = wz[j:j + 6]
-            print(f'{p}: yaw rate starts {1000 * (tt[k1] - t0):.0f} ms after the step (env_v2 30 ms + 183 deg/s). '
+            print(f'{p}: yaw rate starts {1000 * (tt[k1] - t0):.0f} ms after the step (gym 30 ms + 183 deg/s). '
                   f'After the 0.15 -> 0.03 step the yaw rate goes {wz[j - 1]:.2f} -> {after.round(2).tolist()} rad/s; '
                   f'a drop within one sample means the unwind is instant (Steer() reading)')
         elif name == 'combined':
@@ -59,7 +59,7 @@ def main(paths):
             for k, lab in ((0, 'full throttle'), (2, 'throttle 0 (brakes)')):
                 r = np.nanmean(ratio[ph == k])
                 print(f'{p}: yaw / kinematic {r:.3f} under {lab} vs {base:.3f} on PP throttle. '
-                      f'A drop of more than ~3 % means k_couple > 0 (env_v2 randomises 0 to 0.2)')
+                      f'A drop of more than ~3 % means k_couple > 0 (the gym randomises 0 to 0.2)')
 
 
 if __name__ == '__main__':

@@ -1,19 +1,16 @@
-"""Check a policy before spending AutoDRIVE time on it.
+"""Gates a v2 policy must pass before it spends AutoDRIVE time. Run from rl-racer/gym:
 
-Usage (from rl-racer/gym):
-  python train/evaluate.py train/runs/p5_s0/ckpt_4499928_steps.zip      # a checkpoint, cfg.json next to it
-  python train/evaluate.py deploy/rl_policy_P5.npz                       # or an exported policy
-Drives it the way it will run in AutoDRIVE (from the spawn, grip shield on) on three settings
-1. nominal physics, 6 laps. The gym landed 0.04 to 0.12 s faster than AutoDRIVE for every policy we
-   deployed, so add about 0.1 s.
-2. tight grip (slide limit at the bottom of the training band, slides sooner). Stricter than AutoDRIVE
-   (P4 seed2 crashes here and ran 10/10 clean there), so sliding here is a warning, a crash is not a verdict.
-   P5 sits right on its edge: the SB3 checkpoint stays clean and the exported .npz, whose actions differ
-   by 1e-7, slides once and crashes.
-3. 30 randomised episodes x 3 laps, a crash rate for comparing policies (P5 8/30, pure pursuit x1.15 4/30).
-Reference in AutoDRIVE: pure pursuit x1.15 12.67 s, P5 + grip shield 11.52 s.
+  python train/evaluate.py train/runs/NAME/best_icra.zip       # a checkpoint
+  python train/evaluate.py deploy/rl_policy_v2.npz                 # or the exported file
+
+G1  ICRA from the spawn, nominal twin, 6 laps: clean and no sliding.            (ICRA is never trained on)
+G2  the same on the empirical model (the KS + slide env P5 was validated on).
+G3  ICRA, randomised physics, 20 episodes x 3 laps, timing off: crashes.         compare: P5 6/20, PP x1.15 0/20
+G4  ICRA, randomised physics + timing (late steps up to 2 %), 20 x 3: crashes.  compare: P5 13/20, PP x1.15 7/20
+G5  delay sweep: largest steering = throttle delay (ms) with 3 clean laps.       AutoDRIVE is ~30 / 40 ms
+G6  10 generated tracks the policy never saw (gen 900+), nominal twin: clean share and lap vs the teacher.
+A policy is worth an AutoDRIVE run when G1, G2 pass, G3 <= P5's, G5 >= 90 ms and G6 >= 8/10.
 """
-import json
 import os
 import sys
 
@@ -21,63 +18,60 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'env'))
-import race_env  # noqa: E402
 
-NOMINAL = {k: getattr(race_env, k) for k in ('A_HI', 'A_LO', 'SLIDE_TRIG')}
-TIGHT = {'A_HI': 10.1, 'A_LO': 7.0, 'SLIDE_TRIG': 0.06}
-
-
-def load(path):
-    """(act(obs) -> action, make_env overrides) for a .zip checkpoint or an exported .npz."""
-    if path.endswith('.npz'):
-        P = dict(np.load(path))
-
-        def act(obs):
-            h = np.tanh(P['w1'] @ obs + P['b1'])
-            h = np.tanh(P['w2'] @ h + P['b2'])
-            return np.clip(P['w3'] @ h + P['b3'], -1.0, 1.0).astype(np.float32)
-        return act, dict(residual=float(P['residual']), steer_residual=float(P['steer_residual']),
-                         ref_speed_scale=float(P.get('ref_speed_scale', 1.0)))
-    from stable_baselines3 import PPO
-    model = PPO.load(path, device='cpu')
-    cfg = json.load(open(os.path.join(os.path.dirname(path), 'cfg.json')))['cfg']
-    return (lambda obs: model.predict(obs, deterministic=True)[0]), {k: v for k, v in cfg.items()
-                                                                       if k != 'reward_weights'}
+from policy import load_policy                # noqa: E402
+from race_env_v2 import make_env              # noqa: E402
+import vehicle as V                           # noqa: E402
 
 
-def drive(env, act, laps):
+def run(policy, track='icra', laps=3, model=V.MODEL_TWIN, randomize=False, timing=True, seed=7, delay=None):
+    act, spec = policy
+    env = make_env(tracks=[track], randomize=randomize, random_start=False, seed=seed, model=model, timing=timing, **spec)
     obs, _ = env.reset()
-    slid = shield = 0
+    if delay is not None:
+        env.car.p[V.IDX['delay_s']] = env.car.p[V.IDX['delay_t']] = delay
+    slides = 0
     while True:
         obs, _, term, trunc, info = env.step(act(obs))
-        slid += info['sliding'] > 0
-        shield += bool(info['shield'])
+        slides += info['slide']
         if term or trunc or info['laps'] >= laps:
-            return info['lap_times'], info['collision'], slid, shield
+            fly = info['lap_times'][1:]
+            return dict(crash=bool(info['crash']), laps=info['laps'], slides=slides,
+                        flying=float(np.mean(fly)) if fly else None, teacher=info['teacher_lap'],
+                        why='wall' if info['wall'] else 'slide' if info['slide'] else 'spin' if info['spin'] else
+                        'stall' if info['stall'] else '')
 
 
-def main():
-    act, cfg = load(sys.argv[1])
-    print(f'{sys.argv[1]}  {cfg}')
-    for name, grip in (('nominal', NOMINAL), ('tight grip', TIGHT)):
-        for k, v in grip.items():
-            setattr(race_env, k, v)
-        env = race_env.make_env('icra', seed=500, randomize=False, grip_jitter=0.0, throttle_jitter=0.0,
-                                random_start=False, max_laps=6, grip_shield=True, **cfg)
-        lt, hit, slid, sh = drive(env, act, 6)
-        fly = lt[1:]
-        print(f'  {name:11s} ' + (f'flying laps mean {np.mean(fly):.2f} s (best {min(fly):.2f})' if fly else 'no flying lap')
-              + (', CRASH' if hit else ', clean') + f', sliding {slid} steps, shield {sh} steps', flush=True)
-    for k, v in NOMINAL.items():
-        setattr(race_env, k, v)
-    env = race_env.make_env('icra', seed=901, max_laps=3, grip_shield=True, **cfg)
-    crashes, laps = 0, []
-    for _ in range(30):
-        lt, hit, _, _ = drive(env, act, 3)
-        crashes += bool(hit)
-        laps += lt[1:]
-    print(f'  randomised  {crashes}/30 crashed, flying laps mean {np.mean(laps):.2f} s')
+def main(path):
+    policy = load_policy(path)
+    ok = {}
+    for g, m in (('G1', V.MODEL_TWIN), ('G2', V.MODEL_EMPIRICAL)):
+        r = run(policy, laps=6, model=m)
+        ok[g] = not r['crash'] and r['slides'] == 0
+        print(f'{g} ICRA {"twin" if m == V.MODEL_TWIN else "empirical"}: '
+              f'{"CRASH " + r["why"] if r["crash"] else "clean"}, {r["laps"]} laps, flying {r["flying"]}, '
+              f'slide steps {r["slides"]}')
+    g3 = sum(run(policy, randomize=True, timing=False, seed=1000 + k)['crash'] for k in range(20))
+    print(f'G3 randomised physics: {g3}/20 crashed   (P5 6/20, PP x1.15 0/20)')
+    g4 = sum(run(policy, randomize=True, timing=True, seed=1000 + k)['crash'] for k in range(20))
+    print(f'G4 randomised physics + timing: {g4}/20 crashed   (P5 13/20, PP x1.15 7/20)')
+    best = 0
+    for ms in range(30, 160, 20):
+        if run(policy, delay=ms / 1000.0)['crash']:
+            break
+        best = ms
+    print(f'G5 delay tolerance: clean up to {best} ms of steering and throttle delay')
+    g6, rel = 0, []
+    for i in range(900, 910):
+        r = run(policy, track=f'gen{i:04d}')
+        g6 += not r['crash']
+        if r['flying']:
+            rel.append(r['flying'] / r['teacher'])
+    print(f'G6 unseen generated tracks: {g6}/10 clean, flying lap {np.mean(rel) if rel else float("nan"):.3f} x the '
+          f'teacher plan')
+    verdict = ok['G1'] and ok['G2'] and g3 <= 6 and best >= 90 and g6 >= 8
+    print('VERDICT:', 'worth an AutoDRIVE run (3 laps first, window in the background)' if verdict else 'not yet')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1])
