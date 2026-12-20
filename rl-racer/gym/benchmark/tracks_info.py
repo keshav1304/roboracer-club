@@ -17,6 +17,10 @@ TRACKS = {
     'cdc_2024':    ('2024-cdc',           'SRL_2024_CDC_Track',    os.path.join(HERE, 'tracks', 'cdc_2024')),
 }
 
+# Race lines whose turns must stay below this share of full steering lock (race_lines.py). Pure pursuit needs steering
+# left over to correct with; without the cap these lines had turns tighter than the car can make at all.
+TURN_CAP = {'cdc_tf_2025': 0.9, 'iros_2024': 0.75}
+
 
 def line_path(name):
     return os.path.join(HERE, 'lines', f'{name}.npz')

@@ -89,14 +89,15 @@ clean setting then ran 3 attempts of 10 laps. If that crashed, the next slower o
 | Practice | 30 / 30 | 6.70 s (6.60) | x1.1 (x1.2 crashed) | 30 / 30 | **6.09 s (6.05)** |
 | ICRA 2025 | 30 / 30 | **11.42 s (11.25)** | x0.9 (x1.0 crashed at 48 m) | 30 / 30 | 12.22 s (12.20) |
 | CDC 2024 | 21 / 30 | 11.35 s (10.55), 10.5 to 13.0 | x1.0 (x1.1 crashed) | 30 / 30 | **9.45 s (9.45)** |
-| CDC-TF 2025 | 0 / 30 | stalls 26.8 m in, all 3 attempts | none clean at x0.8 to x1.0 | 0 | crashes 28-29 m in |
-| IROS 2024 | 0 / 30 | crashes 14.7-18.2 m in, all 3 attempts | none clean, even at x0.5 | 0 | crashes at the round section |
+| CDC-TF 2025 | 0 / 30 | stalls 26.8 m in, all 3 attempts | x1.0 on the new line (2026-12-21) | 30 / 30 | **8.80 s (8.80)** |
+| IROS 2024 | 0 / 30 | crashes 14.7-18.2 m in, all 3 attempts | x1.0 on the new line (2026-12-21) | 30 / 30 | **10.58 s (10.52)** |
 
-Late steps: 0-2 per attempt in every run. CDC 2024's pure pursuit ran on a line built from an earlier cut of the same driven lap (44.8 m; the committed one is 44.7 m, planned lap 9.33 s instead of 9.37 s). CDC 2024 RL: attempt 1 stalled after 1 lap, attempts 2 and 3 ran 10 clean
+On the first lines (2026-12-20) pure pursuit crashed on both: CDC-TF 2025 28-29 m in at x0.8 to x1.0, IROS 2024 at the
+round section even at x0.5; the fix is in the section below. Late steps: 0-2 per attempt in every run. CDC 2024's pure pursuit ran on a line built from an earlier cut of the same driven lap (44.8 m; the committed one is 44.7 m, planned lap 9.33 s instead of 9.37 s). CDC 2024 RL: attempt 1 stalled after 1 lap, attempts 2 and 3 ran 10 clean
 laps. IROS 2024 RL: the simulator did not reset the car after attempt 1, so attempts 2 and 3 ran in fresh sessions.
 
 - **Watched live** (an AutoDRIVE window, 2026-12-20): on CDC-TF 2025 pure pursuit hit the wall 31-33 m in and the policy stopped in the pocket about 27 m in, 3 attempts each. On IROS 2024 pure pursuit crashed 7.5 m in on its first attempt, while the policy finished 1 lap (progress 85 m) before the window was closed. Headless it crashed every time, so IROS 2024 is not hopeless for it, but one lap in a window is not a result.
-- **Both fail on the same two tracks, at the same places.** CDC-TF 2025 at the pocket behind the barrier tip, and
+- **Both fail on the same two tracks, at the same places** (pure pursuit fixed on 2026-12-21, below). CDC-TF 2025 at the pocket behind the barrier tip, and
   IROS 2024 at the round section, where the track turns about 180 degrees around the ends of a curved wall. Both are
   dead-end-like features. In the gym the teacher also fails IROS 2024's exit hairpin.
 - **Where both finish, pure pursuit is faster on 4 of 5 tracks**, by 0.24 s (IROS 2026) to 1.9 s (CDC 2024) a lap.
@@ -108,3 +109,42 @@ laps. IROS 2024 RL: the simulator did not reset the car after attempt 1, so atte
 
 Next: the clear gap is lap time and the two dead-end tracks. A single-track RL model per track would show how much of
 the gap is the general policy's.
+
+## The two failing tracks, fixed for pure pursuit; why run13 still fails there (2026-12-21)
+
+**Pure pursuit failed because of its race lines, not the controller.** On both tracks pure pursuit stayed within
+0.02-0.10 m of its line right up to the crash; the lines asked for turns the car cannot make. The car's tightest turn
+is 0.57 m (30 deg lock, 0.33 m wheelbase; the recorder's tightest turn in AutoDRIVE was 0.59 m).
+- CDC-TF 2025: `build_from_map`'s centre line folded back on itself in the pocket behind the barrier tip, and the
+  race line kept the fold: a 0.06 m turn 26.6 m in. Now the recorded centre line is the centre line.
+- IROS 2024: the 3D model does not match the 2024 build. The inner wall of the round section runs about 1 m further
+  down than in the model, the model's route went through it, and the old placement rested on 12 m of LiDAR. The
+  track is now mapped from three slow pure pursuit drives with LiDAR plus the model, and the placement refit to all
+  of it (82 % of model walls within 0.15 m of a hit).
+- Both: minimum curvature minimises total bending, not the sharpest bend. `race_lines.py` now reweights the line on
+  these two tracks until no turn is tighter than 0.9 (CDC-TF 2025) or 0.75 (IROS 2024) of full lock. At 0.9 on IROS
+  2024 pure pursuit ran 0.56 m wide in the bottom U-turn at x1.0; at 0.75 it has steering left to correct with.
+- The new CDC-TF 2025 line goes over the barrier tip straight into the channel north instead of U-turning at the
+  pocket floor (the route the recorder drove). The simulator counts those laps.
+- The other five lines are unchanged. Tools: [../../benchmark/README.md](../../benchmark/README.md).
+
+Pure pursuit at x1.0 on the new lines, 3 attempts of 10 laps, headless (IROS 2024 each attempt in its own session):
+CDC-TF 2025 30 / 30 clean, flying lap 8.80 s (best 8.80, 8.80-8.85; the plan is 8.72 s); IROS 2024 30 / 30 clean,
+10.58 s (best 10.52, 10.52-10.63; the plan is 10.28 s). No faster setting was tried yet.
+
+**run13 fails on these two tracks in the gym too**, on the corrected copies, at the same places as in AutoDRIVE, so
+the AutoDRIVE result is the policy's and not a simulator gap or a test mistake:
+
+| Track | Gym, nominal (1 run) | Gym, randomised physics and timing (5 runs) | AutoDRIVE (3 attempts) |
+|---|---|---|---|
+| CDC-TF 2025 | crash in the pocket, 19.5 m in | 5 crashes in the pocket, 20.8-21.5 m in | 3 stalls in the pocket, 26.8 m in |
+| IROS 2024 | crash at the top hairpin (timing off); crash in the exit S of the round section (timing on) | 5 crashes in the exit S | circles in the round section, 1 stall and 2 crashes |
+
+- CDC-TF 2025: after the barrier tip it turns down into the pocket, the wide open bay, instead of into the narrow
+  channel north, then cannot U-turn at the pocket floor. Gym and AutoDRIVE paths lie on top of each other.
+- IROS 2024: in AutoDRIVE it loops inside the round section; in the gym it reaches the exit and crashes in the S
+  there (a right then left round the end of the curved wall).
+- Capping its speed (throttle limited to a settled 1.5, 2.5 or 3.5 m/s) does not help: it still crashes on both, so
+  it is not only a grip limit; it chooses the wrong way or the wrong line at these features.
+- The gym teacher it copies first has the same flaw the race lines had: on 278 of the 2,424 cached generated-track
+  teacher lines (11 %) the tightest turn is tighter than full lock, and on 44 % tighter than 0.75 of lock.

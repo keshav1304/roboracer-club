@@ -43,7 +43,12 @@ uses the simulator's true pose, which the policy does not get. `sweep_pp.sh` fin
 (x1.0, x1.1, x1.2 of the plan, then x0.9 and x0.8) and runs the full test there. If the 10-lap test crashes, rerun
 the next slower setting (IROS 2026 crashed at x1.1 within 10 laps and was scored at x1.0).
 
-`lines/<track>.npz` are the race lines it drives (`race_lines.py` rebuilds them from the gym folders).
+`lines/<track>.npz` are the race lines it drives (`race_lines.py` rebuilds them from the gym folders). On CDC-TF
+2025 and IROS 2024 the minimum-curvature line had turns tighter than the car can make at all (radius 0.06 to 0.4 m;
+the car's tightest is 0.57 m at full lock), so for the tracks in `tracks_info.TURN_CAP` `race_lines.py` reweights
+the line until no turn is tighter than that share of full lock: 0.9 on CDC-TF 2025, 0.75 on IROS 2024 (at 0.9 pure
+pursuit ran wide in the bottom U-turn at x1.0; it needs steering left over to correct with). The other five lines
+are unchanged.
 
 ## Where the walls come from
 
@@ -60,20 +65,32 @@ Pure pursuit needs the walls in AutoDRIVE's coordinates. The gym's own copies of
    - `icra_2025`: `--paths` from run13's 3 x 10 laps (within 0.1 m of the `--lidar` fit).
    - `cdc_tf_2025`: `--lidar ../../autodrive/tracks/cdc_tf_2025/cdc_tf_2025_scans.npy`.
    - `cdc_2024`: `--paths` from run13's laps (that build's LiDAR smears the walls).
-   - `iros_2024`: `--scan-log` from a slow pure pursuit drive with `--scans` (only about 12 m before the crash).
+   - `iros_2024`: by `build_tracks.py --scan-logs` (step 4), refit to all the LiDAR of three pure pursuit drives.
 4. `python build_tracks.py <track> ...`: map and centre line with the gym's `build_from_map`, guided by a driven lap
-   (`--guide-log`), a recorded centre line (`--guide-csv`) or, for IROS 2024, waypoints along its route.
+   (`--guide-log`) or a recorded centre line (`--guide-csv`).
    `practice` comes from a `record_centerline.py` recording instead (`--recording tracks/practice/recording`).
+   - `cdc_tf_2025`: `--guide-csv ../../autodrive/tracks/cdc_tf_2025/cdc_tf_2025_centerline.csv --centre-from-guide`.
+     `build_from_map`'s centre line folded back on itself in the pocket behind the barrier tip (a 0.06 m turn); the
+     recorded centre line is the lap the recorder drove, so it is the centre line itself.
+   - `iros_2024`: `--scan-logs` with three `pp_autodrive.py --scans` drives (an earlier slow one that crashed about 12 m in,
+     and two at x0.4 on the maps they built: 15.5 m, then 2 clean laps). The model does not match this build: the
+     inner wall of the round section runs about 1 m further down than in the model, and the model's route went
+     through it. The map is the LiDAR hits seen twice plus the model walls the LiDAR never saw through; the centre
+     line is the cheapest path through `WAYPOINTS` on a cost that rises near the walls (scikit-image). After the
+     refit, 82 % of the model walls are within 0.15 m of a LiDAR hit (median 1.4 cm). The scan logs (about 6 MB)
+     are not in git.
 5. `python race_lines.py`: the race lines.
 
-Steps 3 and 4 need scipy and the gym's packages (`../env`); every folder in `tracks/` rebuilds byte for byte.
+Steps 3 and 4 need scipy and the gym's packages (`../env`); every folder in `tracks/` rebuilds byte for byte
+(`iros_2024` from its scan logs).
 
 These maps are also the gym copies for training or testing on a single test track.
 
 ## Known problems
 
-- **IROS 2024 and CDC-TF 2025:** neither the policy nor pure pursuit finishes a lap. Both have a dead-end-like
-  section (IROS 2024's round section with two hairpins around wall tips, CDC-TF 2025's pocket behind a barrier tip).
+- **IROS 2024 and CDC-TF 2025:** pure pursuit laps both since the fixes above (2026-12-21). run13 still does not,
+  in AutoDRIVE or in the gym copies: on CDC-TF 2025 it turns down into the pocket behind the barrier tip and cannot
+  U-turn at its floor; on IROS 2024 it circles in the round section (AutoDRIVE) or crashes in the S at its exit (gym).
+  Capping its speed at 1.5 to 3.5 m/s does not help.
 - **The 2024 builds do not always put the car back at the spawn** between attempts. Run each attempt in its own
   session when that happens (IROS 2024).
-- `iros_2024`'s placement rests on 12 m of LiDAR; check it again if pure pursuit there ever gets further.

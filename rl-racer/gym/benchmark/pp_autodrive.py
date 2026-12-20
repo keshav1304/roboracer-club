@@ -69,6 +69,9 @@ def main():
                 late += t - last_t > 0.1
                 last_t = t
                 g = env.bridge.latest()
+                if g is None:                                    # the simulator went away (window closed)
+                    print('simulator disconnected', flush=True)
+                    return
                 rows.append((ep + 1, t, g.x, g.y, g.speed, thr, steer, g.yaw))
                 if a.scans and getattr(env, '_last_lidar', None) is not None:
                     scans.append(np.asarray(env._last_lidar, np.float32))
