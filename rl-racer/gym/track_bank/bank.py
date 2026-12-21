@@ -17,6 +17,13 @@ Dead ends (optional, partitions(dead=0.4)): that share of the training layouts, 
 their walls for a copy with dead ends (concave_dead, hairpin_dead: same path and otherwise the same walls, see
 wall_styles.dead_end), so a run with them differs from one without only there. val_concave_dead and val_hairpin_dead
 are 160 entries from 40 further layouts. They are scored on their own and not part of the 520.
+Switchbacks and bays (optional, run14). switchbacks=N adds N layouts of a fifth family, switchback_styled
+(switchback_tracks.py: three tight hairpins in alternating directions, restyled walls), to the 300. bays=0.25 swaps
+that share of all training layouts, drawn from the styled ones without dead ends (switchbacks included), for a copy
+with bays (*_bay: the lane carries on past a U-turn at full width or wider and ends in a round floor, see
+wall_styles.bay). Validation: val_switchback_styled (20 layouts), val_concave_bay, val_hairpin_bay and
+val_switchback_bay (40 layouts); all are scored on their own, not as part of the 520. With both left at 0 the bank is
+exactly run13's.
 Layouts in EXCLUDE are left out of training because even the teacher crashes on them at 72 % speed.
 The training entries are cut into one disjoint slice per worker. Every split is fixed (SPLIT_SEED), so every seed
 and branch trains and validates on the same tracks.
@@ -34,6 +41,7 @@ sys.path.insert(0, HERE)                                                  # the 
 
 import concave_tracks as CT                                               # noqa: E402
 import hairpin_tracks as HT                                               # noqa: E402
+import switchback_tracks as SB                                            # noqa: E402
 import wall_styles as WS                                                  # noqa: E402
 
 SPLIT_SEED = 2026
@@ -49,11 +57,21 @@ BUILD = {
     'hairpin_styled': lambda i: WS.ensure_styled('hairpin', i),
     'concave_dead': lambda i: WS.ensure_styled('concave', i, dead=True),
     'hairpin_dead': lambda i: WS.ensure_styled('hairpin', i, dead=True),
+    'switchback': SB.ensure_switchback,
+    'switchback_styled': lambda i: WS.ensure_styled('switchback', i),
+    'concave_bay': lambda i: WS.ensure_styled('concave', i, bay=True),
+    'hairpin_bay': lambda i: WS.ensure_styled('hairpin', i, bay=True),
+    'switchback_bay': lambda i: WS.ensure_styled('switchback', i, bay=True),
 }
 FAMILIES = tuple(SHARES)
 DEAD_VAL = {'concave_dead': range(5000, 5025), 'hairpin_dead': range(5000, 5015)}   # layouts nothing else uses
+SWITCHBACK_VAL = range(5000, 5020)                                       # switchback_styled validation layouts
+BAY_VAL = {'concave_bay': range(6000, 6015), 'hairpin_bay': range(6000, 6010), 'switchback_bay': range(6000, 6015)}
+MAX_SWITCHBACKS = 200
 EXCLUDE = {'hairpin': {60}, 'hairpin_styled': {60},  # the teacher at 72 % crashes on hairpin_0060 reversed and
-           'concave_styled': {211}}                    # slides on concave_styled_0211 (precompute.py)
+           'concave_styled': {211},                    # slides on concave_styled_0211 (precompute.py)
+           'switchback_bay': {11, 35, 38},             # run14, capped teacher: clips a thin wall tip at a hairpin
+           'switchback_styled': {31, 54, 5006}}        # exit (layouts 0-69 and the validation ones checked)
 _FIRST_RUN = {'concave': (200, 50), 'hairpin': (100, 25)}                # (layouts, validation) of the first run
 
 
@@ -81,8 +99,10 @@ def _splits():
         styled_train = rest + [next(fresh) for _ in range(n_styled - len(rest))]
         out[base] = (sorted(plain), old_val)
         out[styled] = (sorted(i for i in styled_train if i not in EXCLUDE.get(styled, ())), styled_val)
-    for f, val in DEAD_VAL.items():                                        # never train on their own, see train_entries
+    for f, val in {**DEAD_VAL, **BAY_VAL}.items():                         # never train on their own, see train_entries
         out[f] = ([], [i for i in val if i not in EXCLUDE.get(f, ())])
+    out['switchback_styled'] = ([i for i in range(MAX_SWITCHBACKS) if i not in EXCLUDE.get('switchback_styled', ())],
+                                [i for i in SWITCHBACK_VAL if i not in EXCLUDE.get('switchback_styled', ())])
     return out
 
 
@@ -110,20 +130,51 @@ def dead_layouts(dead):
     return {f: sorted(i for g, i in pick if g == f) for f in FAMILIES if f.endswith('_styled')}
 
 
-def train_entries(families=None, dead=0.0):
+def switchback_layouts(switchbacks):
+    """The first `switchbacks` training layouts of switchback_styled."""
+    return split('switchback_styled')[0][:switchbacks]
+
+
+def bay_layouts(bays, dead=0.0, switchbacks=0):
+    """{styled family: its training layouts that get bays} when `bays` of all training layouts do, drawn from the
+    styled layouts without dead ends. A fixed draw, so a larger share contains a smaller one (for fixed dead and
+    switchbacks)."""
+    if not bays:
+        return {}
+    taken = dead_layouts(dead) if dead else {}
+    pool = [(f, i) for f in FAMILIES if f.endswith('_styled') for i in split(f)[0]
+            if i not in taken.get(f, ()) and i not in EXCLUDE.get(f.replace('_styled', '_bay'), ())]
+    pool += [('switchback_styled', i) for i in switchback_layouts(switchbacks)
+             if i not in EXCLUDE.get('switchback_bay', ())]
+    n = round(bays * (sum(len(split(f)[0]) for f in FAMILIES) + len(switchback_layouts(switchbacks))))
+    assert n <= len(pool), f'at most {len(pool)} layouts can have bays'
+    pick = [pool[j] for j in np.random.default_rng(SPLIT_SEED + 3).permutation(len(pool))[:n]]
+    return {f: sorted(i for g, i in pick if g == f) for f in {g for g, _ in pool}}
+
+
+def train_entries(families=None, dead=0.0, bays=0.0, switchbacks=0):
     swap = dead_layouts(dead) if dead else {}
-    return [e for f in (families or FAMILIES) for i in split(f)[0]
-            for e in entries([i], f.replace('_styled', '_dead') if i in swap.get(f, ()) else f)]
+    bay = bay_layouts(bays, dead, switchbacks)
+    fams = [(f, split(f)[0]) for f in (families or FAMILIES)]
+    if switchbacks and not families:
+        fams.append(('switchback_styled', switchback_layouts(switchbacks)))
+
+    def fam(f, i):
+        if i in swap.get(f, ()):
+            return f.replace('_styled', '_dead')
+        return f.replace('_styled', '_bay') if i in bay.get(f, ()) else f
+    return [e for f, lay in fams for i in lay for e in entries([i], fam(f, i))]
 
 
 def val_entries(families=None):
     return [e for f in (families or FAMILIES) for e in entries(split(f)[1], f)]
 
 
-def partitions(n_workers, seed, dead=0.0):
+def partitions(n_workers, seed, dead=0.0, bays=0.0, switchbacks=0):
     """The training entries shuffled (differently per seed) and dealt out like cards, one disjoint slice per
-    worker, so every entry is used and slice sizes differ by at most one. Whatever `dead` is, every worker gets the same paths."""
-    e = train_entries(dead=dead)
+    worker, so every entry is used and slice sizes differ by at most one. Whatever `dead` and `bays` are, every
+    worker gets the same paths."""
+    e = train_entries(dead=dead, bays=bays, switchbacks=switchbacks)
     order = np.random.default_rng(seed).permutation(len(e))
     return [[e[j] for j in order[w::n_workers]] for w in range(n_workers)]
 

@@ -341,6 +341,11 @@ if __name__ == '__main__':
                          'generated tracks of env/tracks.py')
     ap.add_argument('--dead-ends', type=float, default=0.0, help='share of the training layouts with dead ends '
                     '(--bank varied)')
+    ap.add_argument('--bays', type=float, default=0.0, help='run14: share of the training layouts with bays '
+                    '(--bank varied, ../track_bank/bank.py)')
+    ap.add_argument('--switchbacks', type=int, default=0, help='run14: switchback layouts added to the training bank')
+    ap.add_argument('--teacher-cap', type=float, default=-1.0, help='run14: the teacher line\'s turn cap as a share '
+                    'of full lock (env/teacher.py TURN_CAP; 0 = off). Default: the TEACHER_TURN_CAP variable, else off')
     ap.add_argument('--practice', type=float, default=0.0, help='share of episodes on the tracks that crash most')
     ap.add_argument('--gen', type=int, default=200, help='generated tracks in the training bank (--bank smooth)')
     ap.add_argument('--holdout', default='icra', help="real tracks kept out of training, comma separated, or 'none'")
@@ -380,7 +385,14 @@ if __name__ == '__main__':
     holdout = [] if a.holdout == 'none' else [h for h in a.holdout.split(',') if h]
     cfg = dict(PRESETS[a.preset], n_generated=a.gen, gamma=a.gamma, holdout=holdout, **json.loads(a.cfg))
     n_envs = a.workers * a.envs_per_worker
-    parts = B.partitions(n_envs, a.seed, a.dead_ends) if a.bank == 'varied' else [None] * n_envs
+    if a.teacher_cap >= 0:                         # workers read it at import (spawn) or inherit the module (fork)
+        os.environ['TEACHER_TURN_CAP'] = str(a.teacher_cap)
+        import teacher
+        teacher.TURN_CAP = a.teacher_cap
+    a.teacher_cap = float(os.environ.get('TEACHER_TURN_CAP', '0') or 0)
+    print(f'teacher turn cap: {a.teacher_cap or "off"}', flush=True)
+    parts = (B.partitions(n_envs, a.seed, a.dead_ends, a.bays, a.switchbacks) if a.bank == 'varied'
+             else [None] * n_envs)
     with open(os.path.join(out, 'cfg.json'), 'w') as f:
         info = {'preset': a.preset, 'cfg': cfg, 'args': vars(a)}
         if a.bank == 'varied':

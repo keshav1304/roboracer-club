@@ -13,6 +13,11 @@ the same conditions as Rubi's gate G1. Groups:
                  val_concave_styled and val_hairpin_styled the restyled walls' (160 and 60)
   hard  our 40 hard tracks as generated (hard_tracks.py)
   val_concave_dead, val_hairpin_dead   tracks with dead ends (100 and 60 entries), not part of val
+  val_switchback_styled, val_concave_bay, val_hairpin_bay, val_switchback_bay   run14's new features (bank.py), not
+                 part of val either
+  autodrive  the gym copies of all 7 AutoDRIVE test tracks as raced (../benchmark/tracks_info.py), one entry each;
+             each also on its own by name (cdc_tf_2025, iros_2024, ...). Test tracks: never trained on, and not for
+             picking between policies
   real  ICRA 2026 and IROS 2026 as raced, mirrored, reversed and both (8 entries)
   icra, iros_2026   the gym copies of the ICRA 2026 and IROS 2026 tracks, never trained on
 Ranking (on the first group): clean entries, then metres driven before any crash, then mean flying lap
@@ -32,6 +37,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'env'))
 sys.path.insert(0, os.path.join(HERE, '..', 'track_bank'))                 # bank.py and the generators
+
+sys.path.insert(0, os.path.join(HERE, '..', 'benchmark'))                 # tracks_info: the AutoDRIVE test tracks
 
 import bank as B                                                          # noqa: E402
 import tracks as T                                                        # noqa: E402
@@ -110,6 +117,11 @@ def group_entries(name):
         return [(H.ensure_hard(f, i), False, False) for f, i in H.hard_specs()]
     if name == 'real':
         return [(T.KNOWN[t], m, r) for t in ('icra', 'iros_2026') for m in (False, True) for r in (False, True)]
+    from tracks_info import TRACKS as AD
+    if name == 'autodrive':
+        return [(AD[t][2], False, False) for t in AD]
+    if name in AD:
+        return [(AD[name][2], False, False)]
     if name in T.KNOWN:
         return [(T.KNOWN[name], False, False)]
     raise ValueError(name)
@@ -122,6 +134,7 @@ def summarise(rows):
                 why={k: sum(r['why'] == k for r in rows) for k in ('wall', 'slide', 'spin', 'stall', 'power')},
                 progress_m=float(sum(r['progress_m'] for r in rows)),
                 lap_vs_teacher=float(np.mean(ratio)) if ratio else None,
+                lap_s=float(np.mean([r['flying'] for r in clean if r['flying']])) if any(r['flying'] for r in clean) else None,
                 min_clear=float(min(r['min_clear'] for r in rows)),
                 med_clear=float(np.median([r['med_clear'] for r in rows])))
 
@@ -166,9 +179,19 @@ if __name__ == '__main__':
             w = s['why']
             print(f'{name:52s} {s["clean"]:3d}/{s["n"]:<3d} {w["wall"]:3d}/{w["slide"]}/{w["spin"]}/{w["stall"]}/{w["power"]:<22d}'
                   f' {s["progress_m"]:8.0f}   {lap:>9s}     {s["min_clear"]:.2f} / {s["med_clear"]:.2f} m')
+    if 'autodrive' in groups:
+        print('\n== autodrive, per track: clean episodes, crash point, flying lap')
+        for c in ckpts:
+            for r in sorted((r for r in rows if r['ckpt'] == c and r['group'] == 'autodrive'), key=lambda r: r['entry']):
+                fl = f'{r["flying"]:.2f} s' if r['flying'] else '-'
+                print(f'{os.path.relpath(c, HERE):40s} {r["entry"]:14s} {"clean" if r["clean"] else r["why"] or "short":6s}'
+                      f' {r["progress_m"]:7.1f} m  {fl}')
     if a.jitter:
-        sets = [('validation', [g for g in groups if g.startswith('val') and not g.endswith('_dead')]),
-                ('dead ends', [g for g in groups if g.endswith('_dead')])]
+        new = ('val_switchback_styled', 'val_concave_bay', 'val_hairpin_bay', 'val_switchback_bay')
+        sets = [('validation', [g for g in groups if g.startswith('val') and not g.endswith('_dead') and g not in new]),
+                ('dead ends', [g for g in groups if g.endswith('_dead')]),
+                ('switchbacks', [g for g in groups if g == 'val_switchback_styled']),
+                ('bays', [g for g in groups if g.endswith('_bay')])]
         sets += [(g, [g]) for g in groups if not g.startswith('val')]
         for title, gs in sets:
             part = [r for r in rows if r['group'] in gs]

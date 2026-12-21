@@ -20,6 +20,13 @@ its own normals and the room to the walls measured on the map, never letting any
 than it was. On ICRA that gives the outside-inside-outside hairpin (radius 0.75 m) and a teacher lap of 10.6 s
 instead of 12.4 s.
 
+Turn cap (run14, TURN_CAP, off by default). Minimum curvature minimises the total bending, not the sharpest bend, and
+even refined it asked for a turn tighter than full lock on 11 % of the generated training tracks (44 % tighter than
+0.75 of lock): behaviour cloning and the shaping term taught hairpins the car cannot drive. cap_turns runs more rounds
+in which points tighter than the cap count more each round, so the hairpin spreads over all the room there is. The
+same fix made pure pursuit finish CDC-TF 2025 and IROS 2024 (../benchmark/README.md). At 0.75 of lock (a 0.76 m turn)
+on a sample of validation tracks: lines tighter than lock 7 % -> 0 %, planned laps 0.07 % longer.
+
 Speed plan. v <= sqrt(f * lim(wheel) / |kappa|) where lim is the nominal grip by wheel angle
 (contract.nominal_limit) and f a safety factor, then a forward pass with the friction-limited drive
 (5.4 - 0.273 v m/s^2) and a backward pass with the throttle-0 brake (4.1 + 0.273 v), both reduced by
@@ -40,6 +47,9 @@ REFINE_BUFFER = 0.08     # extra room kept while refining, so the line still cle
 V_PER_THR = 24.4         # settled speed per unit throttle (twin and AutoDRIVE)
 LOOK_RADIUS = 1.2        # lookahead never past this x the tightest radius in the next 1.5 m (0 = off; hairpins, run4)
 A_DRIVE, A_BRAKE, DRAG = 5.4, 4.1, 0.273
+# Turn cap (run14): no turn of the line tighter than this share of full lock (cap_turns; 0 = off, as up to run13).
+# Set it with the environment variable TEACHER_TURN_CAP (train.py --teacher-cap), so worker processes inherit it.
+TURN_CAP = float(os.environ.get('TEACHER_TURN_CAP', '0') or 0)
 
 
 def bounded_least_squares(A, b, lo, hi, tol=1e-9, max_iter=60):
@@ -160,6 +170,81 @@ def refine_line(track, xy, margin=MARGIN, iters=REFINE_ITERS, buffer=REFINE_BUFF
     return xy
 
 
+K_LOCK = math.tan(MAX_STEER) / WHEELBASE        # curvature at full lock, 1.75 /m (a 0.57 m turn)
+
+
+def curvature(xy):
+    """|curvature| over +-0.3 m, as speed_plan measures it."""
+    a, b, c = np.roll(xy, 3, 0), xy, np.roll(xy, -3, 0)
+    cr = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
+    return 2 * np.abs(cr) / np.maximum(1e-9, np.linalg.norm(b - a, axis=1) * np.linalg.norm(c - b, axis=1)
+                                       * np.linalg.norm(c - a, axis=1))
+
+
+def weighted_offsets(px, py, lo, hi, w):
+    """min_curvature_offsets (step 1, bounds given directly) with a weight on each point's second difference."""
+    from scipy.sparse import csc_matrix
+    n = len(px)
+    t = np.stack([np.roll(px, -1) - np.roll(px, 1), np.roll(py, -1) - np.roll(py, 1)], 1)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    nrm = np.stack([-t[:, 1], t[:, 0]], 1)
+    i = np.arange(n)
+    im, ip, sw = (i - 1) % n, (i + 1) % n, np.sqrt(w)
+    rows, cols, vals = [], [], []
+    b = np.zeros(2 * n)
+    for comp, pp in ((0, px), (1, py)):
+        r = 2 * i + comp
+        rows += [r, r, r]
+        cols += [im, i, ip]
+        vals += [sw * nrm[im, comp], -2 * sw * nrm[i, comp], sw * nrm[ip, comp]]
+        b[r] = -sw * (pp[ip] - 2 * pp + pp[im])
+    A = csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(2 * n, n))
+    return bounded_least_squares(A, b, lo, hi)
+
+
+def cap_turns(track, xy, kcap, rounds=30, margin=MARGIN, buffer=REFINE_BUFFER, stop_early=True, fixed_floor=True):
+    """Turn cap: more refine rounds (as refine_line, never closer to a wall than before) in which the points tighter
+    than kcap count more and more (iteratively reweighted minimum curvature), so a hairpin spreads over all the room
+    there is. Minimum curvature minimises the total bending, not the sharpest bend: alone it asked for turns tighter
+    than the car can make on 11 % of the training tracks and on two test tracks. stop_early ends the rounds once no
+    turn is tighter than kcap (the benchmark's lines were made with all 30 rounds). fixed_floor: no point may get closer
+    to a wall than the nearest point of the line it started from (at most margin). Without it (the benchmark's lines)
+    each round may only not get closer than the round before, and on generated tracks resampling let that creep 4 to
+    9 cm toward pointed wall tips over 30 rounds, and the teacher clipped them."""
+    if fixed_floor:
+        from scipy.spatial import cKDTree
+        x0 = resample_closed(xy, 0.1)
+        ref, ref_floor = cKDTree(x0), np.minimum(margin, edt_at(track, x0)) - 1e-3
+    w = np.ones(len(xy))
+    for _ in range(rounds):
+        xy = resample_closed(xy, 0.1)
+        k = curvature(xy)
+        if stop_early and k.max() <= kcap:
+            break
+        if len(w) != len(xy):
+            w = np.ones(len(xy))
+        w = np.maximum(1.0, w * np.clip((k / kcap) ** 4, 1.0, 50.0))
+        w = np.convolve(np.r_[w[-10:], w, w[:10]], np.hanning(9) / np.hanning(9).sum(), 'same')[10:-10]
+        tg = np.roll(xy, -1, 0) - np.roll(xy, 1, 0)
+        tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+        nrm = np.stack([-tg[:, 1], tg[:, 0]], 1)
+        wl, wr = room(track, xy, nrm, margin + buffer)
+        e = weighted_offsets(xy[:, 0], xy[:, 1], -np.maximum(wr, 0.01), np.maximum(wl, 0.01), w)
+        floor = ref_floor[ref.query(xy)[1]] if fixed_floor else np.minimum(margin, edt_at(track, xy)) - 1e-3
+        keep = np.ones(len(xy))
+        for _ in range(8):                                                   # pull offending stretches back
+            bad = edt_at(track, xy + (keep * e)[:, None] * nrm) < floor
+            if not bad.any():
+                break
+            wb = np.convolve(np.r_[bad[-6:], bad, bad[:6]].astype(float), np.hanning(13), 'same')[6:-6]
+            keep = np.clip(keep - np.minimum(1, wb), 0, 1)
+        moved = xy + (keep * e)[:, None] * nrm
+        if (edt_at(track, moved) < floor).any():
+            break
+        xy = moved
+    return resample_closed(xy, 0.1)
+
+
 def centre_offsets(track, xy):
     """The line's lateral offset at every centre-line index, as track.project measures the car's (for shaping)."""
     acc, cnt = np.zeros(track.n), np.zeros(track.n)
@@ -238,6 +323,23 @@ class Teacher:
                     tmp = rpath + f'.{os.getpid()}.npz'
                     np.savez(tmp, xy=ref[0], ey=ref[1])
                     os.replace(tmp, rpath)
+            xy, self.ey = ref
+        if TURN_CAP:                                       # turn cap on top of the refined line, cached alike
+            cpath = path and path.replace('.npy', f'_it{REFINE_ITERS}_cap{TURN_CAP:.2f}.npz')
+            ref = None
+            if cpath and os.path.isfile(cpath):
+                try:
+                    z = np.load(cpath)
+                    ref = (z['xy'], z['ey']) if len(z['ey']) == track.n else None
+                except (OSError, ValueError, KeyError):
+                    ref = None
+            if ref is None:
+                cxy = cap_turns(track, xy, TURN_CAP * K_LOCK)
+                ref = (cxy, centre_offsets(track, cxy))
+                if cpath:
+                    tmp = cpath + f'.{os.getpid()}.npz'
+                    np.savez(tmp, xy=ref[0], ey=ref[1])
+                    os.replace(tmp, cpath)
             xy, self.ey = ref
         # resample the line itself every 0.1 m
         q = np.vstack([xy, xy[:1]])
