@@ -68,7 +68,13 @@ Pure pursuit needs the walls in AutoDRIVE's coordinates. The gym's own copies of
    - `iros_2024`: by `build_tracks.py --scan-logs` (step 4), refit to all the LiDAR of three pure pursuit drives.
 4. `python build_tracks.py <track> ...`: map and centre line with the gym's `build_from_map`, guided by a driven lap
    (`--guide-log`) or a recorded centre line (`--guide-csv`).
-   `practice` comes from a `record_centerline.py` recording instead (`--recording tracks/practice/recording`).
+   `practice` comes from a `record_centerline.py` recording instead (`--recording tracks/practice/recording`):
+     the walls are the cells its LiDAR hit at least twice, sealed, and the centre line is the recorder's. Its hits
+     were projected from the rear axle, not from the LiDAR 0.268 m ahead of it, which smeared the walls by up to
+     0.27 m in the turns. The recorder now projects from the LiDAR. The saved hits were re-projected from their
+     own poses, each scan matched to its pose by its bearings falling on the 1.5 degree beam grid. Replaying the
+     recorder's side distances in the gym, the walls are now 2-3 cm (median) closer than AutoDRIVE's, against
+     11-23 cm before. run13, clean in AutoDRIVE, crashed 8.4 m into the old copy and laps the new one cleanly.
    - `cdc_tf_2025`: `--guide-csv ../../autodrive/tracks/cdc_tf_2025/cdc_tf_2025_centerline.csv --centre-from-guide`.
      `build_from_map`'s centre line folded back on itself in the pocket behind the barrier tip (a 0.06 m turn); the
      recorded centre line is the lap the recorder drove, so it is the centre line itself.

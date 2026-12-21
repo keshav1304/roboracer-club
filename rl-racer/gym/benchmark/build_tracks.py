@@ -176,11 +176,17 @@ def from_recording(name, rec):
     cl = np.loadtxt(os.path.join(rec, f'{name}_centerline.csv'), delimiter=',', comments='#')
     lo = np.minimum(hits.min(0), cl[:, :2].min(0)) - 2.0
     W, H = np.ceil((np.maximum(hits.max(0), cl[:, :2].max(0)) + 2.0 - lo) / RES).astype(int)
-    img = np.full((H, W), 255, np.uint8)
-    img[(H - 1 - (hits[:, 1] - lo[1]) / RES).astype(int), ((hits[:, 0] - lo[0]) / RES).astype(int)] = 0
-    img = cv2.erode(img, np.ones((3, 3), np.uint8))                          # walls 1 cell thicker, closes small gaps
+    n = np.zeros((H, W), np.int32)
+    np.add.at(n, ((H - 1 - (hits[:, 1] - lo[1]) / RES).astype(int), ((hits[:, 0] - lo[0]) / RES).astype(int)), 1)
+    walls = cv2.dilate((n >= 2).astype(np.uint8), np.ones((3, 3), np.uint8))  # hits seen twice, 1 cell thicker: sealed
+    _, lab = cv2.connectedComponents(1 - walls, connectivity=8)
+    r0, c0 = int(H - 1 - (cl[0, 1] - lo[1]) / RES), int((cl[0, 0] - lo[0]) / RES)
+    free = cv2.dilate((lab == lab[r0, c0]).astype(np.uint8), np.ones((3, 3), np.uint8))   # the track, grown back a cell
+    if free[0].any() or free[-1].any() or free[:, 0].any() or free[:, -1].any():
+        sys.exit(f'{name}: the walls do not enclose the track')
+    # walls within 2 to 3 cm of the LIDAR's (record_centerline.py side distances replayed in the gym, 2026-12-22)
     out = os.path.join(HERE, 'tracks', name); os.makedirs(out, exist_ok=True)
-    write_map(out, f'{name}_map', img, lo)
+    write_map(out, f'{name}_map', free * 255, lo)
     np.savetxt(os.path.join(out, f'{name}_centerline.csv'), cl[:, :4], delimiter=',', fmt='%.4f',
                header='x_m, y_m, w_tr_right_m, w_tr_left_m')
 
