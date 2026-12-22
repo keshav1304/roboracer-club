@@ -12,7 +12,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DRIVER=$1; ARG=$2; TRACK=$3; EP=${4:-3}; LAPS=${5:-10}
 PY=${PY:-python3}; PORT=${PORT:-4567}; OUT=${OUT:-$HERE/results}; mkdir -p "$OUT"
-BUILD=$(cd "$HERE" && "$PY" -c "from tracks_info import TRACKS, BUILDS; import os; print(os.path.join(BUILDS, TRACKS['$TRACK'][0]))")
+BUILD=$(cd "$HERE" && "$PY" -c "from tracks_info import TRACKS, BUILDS; import os; print(os.path.join(BUILDS, TRACKS['$TRACK']))")
 SIM="$BUILD/autodrive_simulator/AutoDRIVE Simulator.app/Contents/MacOS/AutoDRIVE Simulator"
 [ -x "$SIM" ] || { echo "no simulator at $SIM (chmod +x it after unzipping)"; exit 1; }
 if [ "$DRIVER" = rl ]; then
