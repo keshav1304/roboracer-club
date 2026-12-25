@@ -35,6 +35,27 @@ def deploy_node(policy):
     return ns
 
 
+def check_deploy_actor():
+    """The deploy node's actor gives the same actions as contract.actor_numpy, for a plain and a conv policy."""
+    tree = ast.parse(open(os.path.join(HERE, '..', 'deploy', 'rl_deploy_node_v2.py')).read())
+    keep = [n for n in tree.body if getattr(n, 'name', '') == 'actor'
+            or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'CONVS')]
+    rng, names = np.random.default_rng(0), []
+    for name in ('rl_policy_run13_s1_ema.npz', 'rl_policy_run17_s0.npz'):
+        path = os.path.join(HERE, '..', 'policies', name)
+        if not os.path.exists(path):
+            continue
+        p = dict(np.load(path))
+        ns = {'np': np, 'P': p}
+        exec(compile(ast.Module(keep, []), 'deploy node', 'exec'), ns)
+        ref = C.actor_numpy(p)
+        for _ in range(50):
+            o = rng.uniform(-1, 1, C.obs_dim(**C.obs_spec(p))).astype(np.float32)
+            assert np.abs(ns['actor'](o) - ref(o)).max() < 1e-5, name
+        names.append(name)
+    return names
+
+
 def check_memory():
     spec = dict(scan_pool='meanmin', memory=C.MEMORY_OFFSETS)
     env = make_env(tracks=['icra'], randomize=False, random_start=False, seed=3, model=V.MODEL_TWIN, timing=False, **spec)
@@ -124,6 +145,7 @@ def main():
     print('  ok env reset / step / observation space')
     check_memory()
     print('  ok memory: old walls line up with new ones, a reset or jump clears it, the deploy node builds the same')
+    print('  ok deploy node actor matches contract.actor_numpy:', ', '.join(check_deploy_actor()))
     n_bad = ok.count(False)
     print('all checks passed' if n_bad == 0 else f'{n_bad} checks FAILED')
     sys.exit(1 if n_bad else 0)

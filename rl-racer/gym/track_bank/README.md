@@ -32,6 +32,14 @@ run13 fails on two test tracks at the same kind of place. The road makes a near-
 
 Validation, scored on its own like the dead ends: `val_switchback_styled` (20 layouts, 80 entries) and `val_concave_bay`, `val_hairpin_bay`, `val_switchback_bay` (40 layouts, 160 entries). With both options at 0 the bank is exactly run13's.
 
+### Divider ends and traps the LiDAR can see (optional, run15 and run17)
+
+- `--dividers 0.25` in `train.py` swaps a quarter of the training layouts, from the styled ones with neither dead ends nor bays, for a copy with divider ends (`*_div`, `wall_styles.divider_end`). There, a blind lane runs on behind a thin divider whose free end the road turns round, as on CDC-TF 2025 and IROS 2024. Validation: `val_concave_div`, `val_hairpin_div` (25 layouts, 100 entries).
+- `--visible-only` trains on `*_deadv` and `*_divv` in their place ([visible_pockets.py](visible_pockets.py)). These are the same tracks, with every trap filled that a car on the teacher's line cannot see is closed (90 % of it and of its far end in LiDAR view) before its mouth, in either direction.
+  - A trap is a pocket at least 1.6 m past the road's edge and 1 m long, and longer than its mouth is wide.
+  - 18 to 20 % of dead ends and 13 % of divider ends were hidden.
+  - Validation: `val_concave_deadv`, `val_hairpin_deadv`, `val_concave_divv`, `val_hairpin_divv`.
+
 ```bash
 cd rl-racer/gym
 python track_bank/precompute.py         # builds everything and checks the teacher on it, about 3 minutes

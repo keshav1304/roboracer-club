@@ -50,6 +50,12 @@ A_DRIVE, A_BRAKE, DRAG = 5.4, 4.1, 0.273
 # Turn cap (run14): no turn of the line tighter than this share of full lock (cap_turns; 0 = off, as up to run13).
 # Set it with the environment variable TEACHER_TURN_CAP (train.py --teacher-cap), so worker processes inherit it.
 TURN_CAP = float(os.environ.get('TEACHER_TURN_CAP', '0') or 0)
+# Slowing at forks (run17, off by default). On tracks with dead ends or divider ends, the speed plan leaves at least
+# FORK_SLOW seconds between first seeing a trap is closed (LiDAR, from the line) and reaching its mouth, never below
+# FORK_V_MIN (track_bank/visible_pockets.fork_speed_caps). The teacher knows the map, so without this it never slows
+# where a driver without one must. Set it with TEACHER_FORK_SLOW (train.py --teacher-fork-slow), like TURN_CAP.
+FORK_SLOW = float(os.environ.get('TEACHER_FORK_SLOW', '0') or 0)
+FORK_V_MIN = 1.5
 
 
 def bounded_least_squares(A, b, lo, hi, tol=1e-9, max_iter=60):
@@ -258,8 +264,8 @@ def centre_offsets(track, xy):
     return np.interp(np.arange(track.n), np.r_[have - track.n, have, have + track.n], np.tile(vals, 3))
 
 
-def speed_plan(xy, safety=0.85, v_top=0.32 * V_PER_THR):
-    """Planned speed along a closed line (points 0.1 m apart)."""
+def speed_plan(xy, safety=0.85, v_top=0.32 * V_PER_THR, cap=None):
+    """Planned speed along a closed line (points 0.1 m apart), at most `cap` (an array) where given."""
     a, m, z = np.roll(xy, 3, 0), xy, np.roll(xy, -3, 0)
     cross = (m - a)[:, 0] * (z - a)[:, 1] - (m - a)[:, 1] * (z - a)[:, 0]
     k = 2 * np.abs(cross) / np.maximum(1e-9, np.linalg.norm(m - a, axis=1) * np.linalg.norm(z - m, axis=1)
@@ -267,6 +273,8 @@ def speed_plan(xy, safety=0.85, v_top=0.32 * V_PER_THR):
     wheel = np.arctan(WHEELBASE * k)
     lim = np.array([safety * nominal_limit(w) for w in wheel])
     v = np.minimum(v_top, np.sqrt(lim / np.maximum(k, 1e-6)))
+    if cap is not None:
+        v = np.minimum(v, cap)
     ds = np.linalg.norm(np.roll(xy, -1, 0) - xy, axis=1)
     n = len(xy)
     for _ in range(2):
@@ -348,7 +356,14 @@ class Teacher:
         self.xy = np.stack([np.interp(t, sd, q[:, 0]), np.interp(t, sd, q[:, 1])], 1)
         self.s = t
         self.length = float(sd[-1])
-        self.v, self.k = speed_plan(self.xy, safety)
+        cap = None
+        if FORK_SLOW:
+            import sys
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'track_bank'))
+            import visible_pockets
+            if visible_pockets.is_trap_track(track):
+                cap = visible_pockets.fork_speed_caps(track, self.xy, FORK_SLOW, FORK_V_MIN)
+        self.v, self.k = speed_plan(self.xy, safety, cap=cap)
         self.lap_time = float(np.sum(0.1 / np.maximum(self.v, 0.1)))
         self._i = None
 

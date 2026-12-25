@@ -2,9 +2,27 @@
 
 End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
+## rl_policy_run17_s0.npz
+
+The policy to use. Trained from scratch for 30M steps on the [track bank](../track_bank/README.md): run13's recipe
+plus dead-end and divider tracks with the traps no LiDAR shows in time filled, a teacher that slows at forks, a 1D
+convolutional LiDAR encoder with a trap head, memory of the last 2 s and imitation near trap mouths. Seed 0, final
+weights. No real track in training ([../train/notes/run17.md](../train/notes/run17.md)).
+
+| | |
+|---|---|
+| Observation | 450 numbers: mean and closest LiDAR, plus the closest walls 0.25, 0.5, 1 and 2 s back |
+| Network | 4 convolutions over the scan (32, 64, 64, 64 channels), then 2 layers of 256; 463k weights, about 2 ms a step in numpy |
+| Unseen generated tracks (520, jittered, 3 repeats) | 466 clean (run13 504) |
+| Hard tracks (40) / dead ends (160) / divider ends (100) | 22 / 113 / 83 clean (run13 38 / 88 / 42) |
+| AutoDRIVE, every competition track, 3 runs of 10 laps each | 30 of 30 clean on all 7; best laps ICRA 2026 12.61 s, IROS 2026 10.80 s, practice 7.45 s, ICRA 2025 13.95 s, CDC-TF 2025 10.45 s, IROS 2024 10.95 s, CDC 2024 11.35 s |
+
+Clean on the two tracks run13 fails (CDC-TF 2025, IROS 2024), but 9 to 22 % slower than run13 where both finish.
+The deploy node and `../../autodrive/rl/gym_policy.py` run it.
+
 ## rl_policy_run13_s1_ema.npz
 
-The policy to use. Trained for 50M steps on the [track bank](../track_bank/README.md) with dead ends on 120 of the 300
+The policy before run17. Trained for 50M steps on the [track bank](../track_bank/README.md) with dead ends on 120 of the 300
 layouts, time penalty 1.0 and crash penalty 300, seed 1, averaged weights. No real track in training
 ([../train/notes/run13.md](../train/notes/run13.md)).
 

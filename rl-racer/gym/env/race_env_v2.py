@@ -39,6 +39,7 @@ import numpy as np
 from gymnasium import spaces
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'track_bank'))   # visible_pockets
 
 import contract as C                                    # noqa: E402
 import tracks as T                                      # noqa: E402
@@ -87,6 +88,7 @@ class RaceEnvV2(gym.Env):
                  focus_track: str | None = None, focus_share: float = 0.0,
                  power_lat: float | None = None, power_thr: float = 0.25, wall_margin: float = 0.0,
                  bank: list | None = None, tip_share: float = 0.0, tip_seconds=(2.0, 3.0),
+                 dead_share: float = 0.0, dead_seconds=(2.5, 4.5),
                  scan_pool: str = 'mean', memory=()):
         super().__init__()
         unknown = set(reward_weights or {}) - set(REWARD_WEIGHTS)
@@ -114,6 +116,15 @@ class RaceEnvV2(gym.Env):
         # driving) before one of the track's slowest teacher corners, on the teacher's line at 60-100 % of its speed
         # there, so the hard corners (the styled hairpins' pointed tips) get practised far more often
         self.tip_share, self.tip_seconds = tip_share, tuple(tip_seconds)
+        # optional dead-end starts (run14): on tracks with dead ends, dead_share of random-start episodes begin
+        # dead_seconds (of the teacher's driving) before the place where a dead end leaves the road, on the teacher's
+        # line at 60-100 % of its speed there. run13 failed 67 of its 160 dead-end validation tracks, every time at a
+        # dead end, mostly by taking it for the road at about 5 m/s; it meets each dead end once or twice a lap
+        self.dead_share, self.dead_seconds = dead_share, tuple(dead_seconds)
+        # optional teacher labels (run15, set_teacher_label): every step's info carries the teacher's action for the
+        # state the returned observation shows, and whether the car is near a dead end, for imitation during PPO
+        self.teacher_label = None
+        self.trap_labels = False      # run17: put trap_dirs (set_trap_labels) in every step's info
         self._rng0 = np.random.default_rng(seed)
         if bank is not None:                                 # (folder, mirror, reverse) entries given by the trainer
             self.bank = [tuple(b) for b in bank]
@@ -160,6 +171,17 @@ class RaceEnvV2(gym.Env):
         self.practice = float(share)
         self.crash_rate[:], self.episodes[:], self._entry = 0.5, 0, None    # the episode under way is not counted
 
+    def set_trap_labels(self, on: bool = True):
+        """Put 'trap_dirs' in every step's info: for each of the 108 LiDAR bins, 1 if its middle beam crosses a trap
+        (a dead end or divider end, track_bank/visible_pockets.traps) before it hits a wall. What the policy's trap
+        head learns to predict (train.py --trap-aux); all 0 on tracks without traps."""
+        self.trap_labels = bool(on)
+
+    def set_teacher_label(self, speed_scale: float | None):
+        """Put the teacher's action (its planned speeds x speed_scale) in every step's info as 'teacher_action', and
+        'near_dead' (see _near_dead); None stops it."""
+        self.teacher_label = speed_scale
+
     def practice_stats(self):
         """[(entry, crash rate, episodes)] of this worker's bank."""
         return [((os.path.basename(f) + ('_m' if m else '') + ('_r' if v else '')), float(c), int(n))
@@ -204,9 +226,12 @@ class RaceEnvV2(gym.Env):
         self.obs_delay = u(TIMING['obs_delay']) if self.timing else 0.0
         # start
         tr = self.track
-        tip = self.random_start and self.tip_share > 0 and r.uniform() < self.tip_share
+        dead = self.random_start and self.dead_share > 0 and r.uniform() < self.dead_share and bool(self._dead_ends(tr))
+        tip = not dead and self.random_start and self.tip_share > 0 and r.uniform() < self.tip_share
         for _ in range(50):
-            if tip:
+            if dead:
+                x, y, yaw, v0 = self._tip_start(tr, r, self._dead_ends(tr), self.dead_seconds)
+            elif tip:
                 x, y, yaw, v0 = self._tip_start(tr, r)
             elif self.random_start:
                 s0 = float(r.uniform(0, tr.length))
@@ -255,14 +280,44 @@ class RaceEnvV2(gym.Env):
             th._tips = keep or [int(np.argmin(v))]
         return th._tips
 
-    def _tip_start(self, tr, r):
-        """A start tip_seconds before a random hard corner: (x, y, yaw, speed), on the teacher's line with a
-        little noise."""
+    @classmethod
+    def _near_dead(cls, tr, before=4.0, after=2.0):
+        """Centre-line mask: from `before` m ahead of to `after` m past each trap's mouth (track_bank/visible_pockets:
+        where a dead end or divider end opens onto the road, by driving distance), the stretch where a driver must
+        choose. Cached."""
+        if getattr(tr, '_near_dead_mask', None) is None:
+            m = np.zeros(tr.n, bool)
+            dead = cls._dead_ends(tr)
+            if dead:
+                from scipy.spatial import cKDTree
+                step = tr.length / tr.n
+                tree = cKDTree(np.c_[tr.cx, tr.cy])
+                for j in dead:
+                    k = int(tree.query(tr.teacher.xy[j])[1])
+                    m[(k + np.arange(-int(before / step), int(after / step) + 1)) % tr.n] = True
+            tr._near_dead_mask = m
+        return tr._near_dead_mask
+
+    @staticmethod
+    def _dead_ends(tr):
+        """Indices on the teacher line of the mouths of the track's traps, in driving order: dead ends and divider
+        ends (pockets >= 1.6 m past the road's edge, longer than their mouth is wide), with the mouth where the pocket
+        opens onto the road by driving distance (track_bank/visible_pockets.traps). [] on tracks built without them.
+        Until run17 this was the first centre-line point any free map > 0.3 m past the edge lay beside, which put a
+        divider end's mouth at the start of its blind lane, well before the divider's tip. Cached on the track."""
+        if getattr(tr, '_dead_idx', None) is None:
+            import visible_pockets
+            tr._dead_idx = sorted(t['idx'] for t in visible_pockets.traps(tr))
+        return tr._dead_idx
+
+    def _tip_start(self, tr, r, targets=None, seconds=None):
+        """A start tip_seconds before a random hard corner (or `seconds` before one of `targets`, indices on the
+        teacher line): (x, y, yaw, speed), on the teacher's line with a little noise."""
         th = tr.teacher
         n = len(th.xy)
-        tips = self._tips(th)
+        tips = self._tips(th) if targets is None else targets
         j = int(tips[int(r.integers(len(tips)))])
-        back, t = float(r.uniform(*self.tip_seconds)), 0.0
+        back, t = float(r.uniform(*(self.tip_seconds if seconds is None else seconds))), 0.0
         while t < back:                                          # walk back along the line by teacher time
             j = (j - 1) % n
             t += 0.1 / max(float(th.v[j]), 0.5)
@@ -308,6 +363,7 @@ class RaceEnvV2(gym.Env):
     def _observe(self, x, y, yaw, v, yaw_rate):
         r = self.np_random
         scan = self.track.scan(x + C.LIDAR_X * math.cos(yaw), y + C.LIDAR_X * math.sin(yaw), yaw)
+        self._scan_at = (x + C.LIDAR_X * math.cos(yaw), y + C.LIDAR_X * math.sin(yaw), yaw, scan)   # before noise
         if self.lidar_noise:
             scan = scan + r.normal(0.0, self.lidar_noise, size=scan.shape)
         if self.lidar_dropout:
@@ -427,7 +483,41 @@ class RaceEnvV2(gym.Env):
                     steer_cmd=steer_cmd, thr_cmd=thr_cmd, shield=shielded, demand_ratio=ratio,
                     slip_front=float(out[V.O_SF]), slip_rear=float(out[V.O_SR]), progress_m=self.progress,
                     **{k: float(v) for k, v in terms.items()})
+        if self.teacher_label is not None and not (terminated or truncated):   # after a reset obs is the next track's
+            info['teacher_action'] = self.expert_action(self.teacher_label)
+            info['near_dead'] = bool(self._near_dead(self.track)[i])
+        if self.trap_labels and not (terminated or truncated):
+            info['trap_dirs'] = trap_directions(self.track, *self._scan_at)
         return obs, reward, terminated, truncated, info
+
+
+_BIN_MID = np.array([c[len(c) // 2] for c in np.array_split(np.arange(C.NUM_BEAMS), C.LIDAR_BINS)])
+_BIN_ANG = -C.FOV / 2 + _BIN_MID * C.FOV / (C.NUM_BEAMS - 1)
+_RAY = np.arange(0.05, C.MAX_RANGE, 0.05)
+
+
+def trap_directions(tr, lx, ly, yaw, scan):
+    """108 values, 1 where the middle beam of a LiDAR bin crosses a trap's free map before its hit (see
+    RaceEnvV2.set_trap_labels). The traps' cells are cached on the track."""
+    if getattr(tr, '_trap_mask', None) is None:
+        import visible_pockets
+        t = visible_pockets.traps(tr)
+        tr._trap_mask = np.any([x['mask'] for x in t], axis=0) if t else False
+    out = np.zeros(C.LIDAR_BINS, np.uint8)
+    if tr._trap_mask is False:
+        return out
+    a = yaw + _BIN_ANG
+    reach = np.asarray(scan)[_BIN_MID]
+    px = lx + np.cos(a)[:, None] * _RAY[None]
+    py = ly + np.sin(a)[:, None] * _RAY[None]
+    r = ((py - tr.oy) / tr.res).astype(int)
+    c = ((px - tr.ox) / tr.res).astype(int)
+    h, w = tr._trap_mask.shape
+    ok = (_RAY[None] < reach[:, None]) & (r >= 0) & (c >= 0) & (r < h) & (c < w)
+    hit = np.zeros(ok.shape, bool)
+    hit[ok] = tr._trap_mask[r[ok], c[ok]]
+    out[hit.any(1)] = 1
+    return out
 
 
 def make_env(seed: int = 0, **kwargs) -> RaceEnvV2:

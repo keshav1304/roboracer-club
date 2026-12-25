@@ -12,6 +12,15 @@ Nathaniel's changes to Rubi's first version:
 - --dead-ends 0.4: that share of the training layouts get dead ends in their walls (../track_bank/bank.py).
 - --practice 0.5: after cloning, that share of the episodes go to the tracks the policy crashes on most
   (set_practice in env/race_env_v2.py). The final crash rate of every track is saved as practice.json.
+- --imitate W --imitate-dead W2 (run15): teacher imitation during PPO (DAgger style). Every step of a rollout also records
+  the teacher's action for the state the policy saw; after each PPO update the actor takes one supervised pass over
+  them, pulling its mean steering toward the teacher's, with weight W everywhere plus W2 near a dead end
+  (race_env_v2._near_dead). RL alone did not teach the policy to pass the divider ends; the teacher passes them all.
+- run17: --visible-only (dead-end and divider tracks without the traps no LiDAR shows closed in time,
+  track_bank/visible_pockets.py), --teacher-fork-slow T (the teacher slows so it has T seconds between first seeing a
+  trap is closed and reaching its mouth), --scan-conv (a 1D convolutional LiDAR encoder shared by actor and critic,
+  scan_net.py) and --trap-aux W (a head on that encoder learns which LiDAR directions lead into a trap; weight W, after
+  every PPO update, TrapAux).
 - --resume also reseeds the model, so two branches from the same checkpoint with the same --seed differ only
   in what --cfg changes.
 
@@ -185,6 +194,105 @@ class Practice(BaseCallback):
             json.dump([dict(entry=n, crash_rate=round(c, 3), episodes=k) for n, c, k in st], f, indent=1)
 
 
+class Imitate(BaseCallback):
+    """run15: teacher imitation on the states the policy visits. Collects (observation, teacher action, near a dead
+    end) from each step's info (race_env_v2.set_teacher_label) and, once PPO has updated on the rollout, takes one pass
+    of minibatches of the actor's mean action toward the teacher's: loss = mean over samples of
+    (w_all + w_dead x near) x squared error, on steering only (dims=(0,)) or also throttle (0, 1). Uses PPO's own
+    optimizer at its current learning rate."""
+
+    def __init__(self, w_all, w_dead, speed, dims=(0,), batch=1024):
+        super().__init__()
+        self.w_all, self.w_dead, self.speed, self.dims, self.batch = w_all, w_dead, speed, list(dims), batch
+        self.O, self.A, self.N = [], [], []
+
+    def _on_training_start(self):
+        self.training_env.env_method('set_teacher_label', self.speed)
+
+    def _on_step(self):
+        obs, infos, dones = self.locals['new_obs'], self.locals['infos'], self.locals['dones']
+        for k, info in enumerate(infos):
+            if not dones[k] and 'teacher_action' in info:
+                self.O.append(obs[k])
+                self.A.append(info['teacher_action'])
+                self.N.append(info['near_dead'])
+        return True
+
+    def _on_rollout_start(self):                       # PPO has just trained on the last rollout
+        if not self.O:
+            return
+        pol, dev = self.model.policy, self.model.device
+        O = torch.as_tensor(np.asarray(self.O, np.float32), device=dev)
+        A = torch.as_tensor(np.asarray(self.A, np.float32), device=dev)[:, self.dims]
+        W = self.w_all + self.w_dead * torch.as_tensor(np.asarray(self.N, np.float32), device=dev)
+        self.O, self.A, self.N = [], [], []
+        idx = torch.randperm(len(O), device=dev)
+        pol.set_training_mode(True)
+        for i in range(0, len(idx), self.batch):
+            j = idx[i:i + self.batch]
+            err = ((pol.get_distribution(O[j]).distribution.mean[:, self.dims] - A[j]) ** 2).sum(1)
+            loss = (W[j] * err).mean()
+            pol.optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(pol.parameters(), self.model.max_grad_norm)
+            pol.optimizer.step()
+        with torch.no_grad():
+            err = ((pol.get_distribution(O).distribution.mean[:, self.dims] - A) ** 2).sum(1)
+            near = W > self.w_all
+            self.logger.record('imitate/mse', float(err.mean()))
+            self.logger.record('imitate/mse_near_dead', float(err[near].mean()) if near.any() else 0.0)
+            self.logger.record('imitate/near_dead_share', float(near.float().mean()))
+
+
+class TrapAux(BaseCallback):
+    """run17: trains the encoder's trap head (scan_net.ScanConv.trap_logits) to say which LiDAR bins lead into a trap
+    (race_env_v2.set_trap_labels), on the observations of every rollout from tracks with traps: after each PPO update,
+    one pass of minibatches of weight x binary cross entropy (positives weighted `pos_weight`, as few bins are), with
+    PPO's optimizer. The gradient reaches the shared encoder, not the actor's or critic's own layers."""
+
+    def __init__(self, weight, pos_weight=5.0, batch=1024):
+        super().__init__()
+        self.weight, self.pos_weight, self.batch = weight, pos_weight, batch
+        self.O, self.Y = [], []
+
+    def _on_training_start(self):
+        self.training_env.env_method('set_trap_labels', True)
+
+    def _on_step(self):
+        obs, infos, dones = self.locals['new_obs'], self.locals['infos'], self.locals['dones']
+        for k, info in enumerate(infos):
+            if not dones[k] and 'trap_dirs' in info:
+                self.O.append(obs[k])
+                self.Y.append(info['trap_dirs'])
+        return True
+
+    def _on_rollout_start(self):
+        if not self.O:
+            return
+        pol, dev = self.model.policy, self.model.device
+        fe = pol.features_extractor
+        O = torch.as_tensor(np.asarray(self.O, np.float32), device=dev)
+        Y = torch.as_tensor(np.asarray(self.Y, np.float32), device=dev)
+        self.O, self.Y = [], []
+        bce = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(self.pos_weight, device=dev))
+        idx = torch.randperm(len(O), device=dev)
+        pol.set_training_mode(True)
+        for i in range(0, len(idx), self.batch):
+            j = idx[i:i + self.batch]
+            loss = self.weight * bce(fe.trap_logits(O[j]), Y[j])
+            pol.optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(pol.parameters(), self.model.max_grad_norm)
+            pol.optimizer.step()
+        with torch.no_grad():
+            p = fe.trap_logits(O) > 0
+            y = Y > 0.5
+            self.logger.record('trap/bce', float(bce(fe.trap_logits(O), Y)))
+            self.logger.record('trap/positive_share', float(y.float().mean()))
+            self.logger.record('trap/recall', float((p & y).sum() / max(1, int(y.sum()))))
+            self.logger.record('trap/precision', float((p & y).sum() / max(1, int(p.sum()))))
+
+
 class LRHold(BaseCallback):
     """Learning rate held at `peak` for the first `hold` share of this run's steps, then a cosine drop to `end` x peak
     by the run's last step. Counts steps from where this run started (also after --resume). Replaces the model's
@@ -343,7 +451,18 @@ if __name__ == '__main__':
                     '(--bank varied)')
     ap.add_argument('--bays', type=float, default=0.0, help='run14: share of the training layouts with bays '
                     '(--bank varied, ../track_bank/bank.py)')
+    ap.add_argument('--dividers', type=float, default=0.0, help='run15: share of the training layouts with divider '
+                    'ends (--bank varied, ../track_bank/bank.py)')
     ap.add_argument('--switchbacks', type=int, default=0, help='run14: switchback layouts added to the training bank')
+    ap.add_argument('--teacher-fork-slow', type=float, default=-1.0, help='run17: seconds the teacher leaves between first '
+                    'seeing a trap closed and reaching its mouth (env/teacher.py FORK_SLOW; 0 = off). Default: the '
+                    'TEACHER_FORK_SLOW variable, else off')
+    ap.add_argument('--scan-conv', default='', choices=['', 'small', 'large'], help='run17: 1D convolutional LiDAR '
+                    'encoder of this size (scan_net.py)')
+    ap.add_argument('--trap-aux', type=float, default=0.0, help='run17: weight of the trap head\'s loss (needs '
+                    '--scan-conv)')
+    ap.add_argument('--visible-only', action='store_true', help='run17: dead-end and divider tracks with the pockets '
+                    'a car cannot see are closed in time filled (*_deadv, *_divv; track_bank/visible_pockets.py)')
     ap.add_argument('--teacher-cap', type=float, default=-1.0, help='run14: the teacher line\'s turn cap as a share '
                     'of full lock (env/teacher.py TURN_CAP; 0 = off). Default: the TEACHER_TURN_CAP variable, else off')
     ap.add_argument('--practice', type=float, default=0.0, help='share of episodes on the tracks that crash most')
@@ -377,6 +496,10 @@ if __name__ == '__main__':
     ap.add_argument('--norm-reward', action='store_true',
                     help='run11: scale rewards by a running estimate of the return spread (VecNormalize, rewards only; '
                          'observations untouched, so the deployed policy is unaffected). Saved as vecnormalize.pkl')
+    ap.add_argument('--imitate', type=float, default=0.0, help='run15: weight of teacher imitation on every visited state')
+    ap.add_argument('--imitate-dead', type=float, default=0.0, help='run15: extra imitation weight near dead ends')
+    ap.add_argument('--imitate-speed', type=float, default=1.0, help="run15: the teacher's share of its planned speed")
+    ap.add_argument('--imitate-throttle', action='store_true', help='run15: imitate the throttle too, not only steering')
     ap.add_argument('--ema', type=float, default=0.0, help='run11: also save weight averages with this decay per update')
     a = ap.parse_args()
 
@@ -391,7 +514,16 @@ if __name__ == '__main__':
         teacher.TURN_CAP = a.teacher_cap
     a.teacher_cap = float(os.environ.get('TEACHER_TURN_CAP', '0') or 0)
     print(f'teacher turn cap: {a.teacher_cap or "off"}', flush=True)
-    parts = (B.partitions(n_envs, a.seed, a.dead_ends, a.bays, a.switchbacks) if a.bank == 'varied'
+    if a.teacher_fork_slow >= 0:
+        os.environ['TEACHER_FORK_SLOW'] = str(a.teacher_fork_slow)
+        import teacher
+        teacher.FORK_SLOW = a.teacher_fork_slow
+    a.teacher_fork_slow = float(os.environ.get('TEACHER_FORK_SLOW', '0') or 0)
+    print(f'teacher slowing at forks: {f"{a.teacher_fork_slow} s to see each trap" if a.teacher_fork_slow else "off"}',
+          flush=True)
+    if a.trap_aux and not a.scan_conv:
+        raise SystemExit('--trap-aux needs --scan-conv')
+    parts = (B.partitions(n_envs, a.seed, a.dead_ends, a.bays, a.switchbacks, a.dividers, a.visible_only) if a.bank == 'varied'
              else [None] * n_envs)
     with open(os.path.join(out, 'cfg.json'), 'w') as f:
         info = {'preset': a.preset, 'cfg': cfg, 'args': vars(a)}
@@ -437,10 +569,16 @@ if __name__ == '__main__':
         model.n_epochs = a.n_epochs
         print(f'resumed {a.resume} at {model.num_timesteps} steps', flush=True)
     else:
+        policy_kwargs = {'net_arch': [256, 256], 'log_std_init': -0.5}
+        if a.scan_conv:
+            from scan_net import ScanConv
+            policy_kwargs.update(features_extractor_class=ScanConv, features_extractor_kwargs=dict(
+                bins=C.LIDAR_BINS, channels=2 if cfg.get('scan_pool', 'mean') == 'meanmin' else 1, size=a.scan_conv))
+            print(f'LiDAR encoder: 1D convolutions, {a.scan_conv} (scan_net.ScanConv), shared by actor and critic', flush=True)
         model = PPO('MlpPolicy', vec, n_steps=a.n_steps, batch_size=min(4096, a.n_steps * n_envs),
                     n_epochs=a.n_epochs, gamma=a.gamma,
                     gae_lambda=0.95, learning_rate=lambda f: a.lr * (0.3 + 0.7 * f), clip_range=0.2,
-                    ent_coef=0.0, target_kl=0.03, policy_kwargs={'net_arch': [256, 256], 'log_std_init': -0.5},
+                    ent_coef=0.0, target_kl=0.03, policy_kwargs=policy_kwargs,
                     tensorboard_log=tb, verbose=1, device=a.device, seed=a.seed)
         model.obs_spec = {'scan_pool': cfg.get('scan_pool', 'mean'), 'memory': tuple(cfg.get('memory', ()))}   # saved with it
         if a.bc_steps:
@@ -462,6 +600,14 @@ if __name__ == '__main__':
     if a.practice:
         cbs.append(Practice(a.practice, out))
         print(f'extra practice: {a.practice:.0%} of episodes on the tracks that crash most', flush=True)
+    if a.imitate or a.imitate_dead:
+        cbs.append(Imitate(a.imitate, a.imitate_dead, a.imitate_speed, (0, 1) if a.imitate_throttle else (0,)))
+        print(f'teacher imitation: weight {a.imitate} everywhere + {a.imitate_dead} near dead ends, '
+              f'{"steering and throttle" if a.imitate_throttle else "steering"}, teacher at {a.imitate_speed:.0%} speed',
+              flush=True)
+    if a.trap_aux:
+        cbs.append(TrapAux(a.trap_aux))
+        print(f'trap head: weight {a.trap_aux}, which LiDAR bins lead into a dead end or divider end', flush=True)
     stopper = StopFile(a.stop_file)
     cbs.append(stopper)
     ema = EMA(a.ema, a.ckpt, out) if a.ema > 0 else None
