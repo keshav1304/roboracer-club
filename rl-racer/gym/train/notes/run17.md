@@ -84,6 +84,6 @@ No stalls anywhere.
 No crash in any of the 21 attempts. Then one attempt per fresh session on the 2024 builds: IROS 2024 3 of 3 full
 runs, CDC 2024 2 of 3 (the third crashed after 3 laps).
 
-**Pick:** run17 is the policy to use. It is the first policy clean on all seven test tracks, none of them seen in
+**Pick (2026-12-25; replaced by run18 on 2026-12-28, [run18.md](run18.md)):** run17 is the policy to use. It is the first policy clean on all seven test tracks, none of them seen in
 training. It is 9 to 22 % slower than run13 where run13 finishes, and slower than pure pursuit everywhere. Its
 step is about 2 ms in numpy (run13: 0.02 ms), well inside the 50 ms control step.

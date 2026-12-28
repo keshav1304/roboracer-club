@@ -1,8 +1,9 @@
 # Benchmark: every AutoDRIVE competition track, RL against pure pursuit
 
 The test set is every competition track with a macOS AutoDRIVE build. None of them is used in training. Results:
-[../train/notes/run17.md](../train/notes/run17.md#test-on-every-autodrive-competition-track-2026-12-25) (run17, the
-policy to use) and
+[../train/notes/run18.md](../train/notes/run18.md#test-on-every-autodrive-competition-track-2026-12-28) (run18, the
+policy to use),
+[../train/notes/run17.md](../train/notes/run17.md#test-on-every-autodrive-competition-track-2026-12-25) and
 [../train/notes/run13.md](../train/notes/run13.md#test-on-every-autodrive-competition-track-against-pure-pursuit-2026-12-20).
 
 | Track | Build (`autodrive-builds/`) | Release |
@@ -26,7 +27,7 @@ built them from the tracks' 3D models and from AutoDRIVE LiDAR (`build_tracks.py
 ## Running the test
 
 ```bash
-PY=<python with the AutoDRIVE bridge> bash run_autodrive.sh rl ../policies/rl_policy_run17_s0.npz icra_2025 3 10
+PY=<python with the AutoDRIVE bridge> bash run_autodrive.sh rl ../policies/rl_policy_run18_s0.npz icra_2025 3 10
 PY=<python with the AutoDRIVE bridge> bash sweep_pp.sh icra_2026 iros_2026 practice icra_2025 cdc_tf_2025 iros_2024 cdc_2024
 ```
 
@@ -57,6 +58,6 @@ pursuit ran wide in the bottom U-turn at x1.0; it needs steering left over to co
 - **IROS 2024 and CDC-TF 2025:** pure pursuit laps both since their race lines were capped (2026-12-21). run13 does not:
   on CDC-TF 2025 it turns down into the pocket behind the barrier tip and cannot
   U-turn at its floor; on IROS 2024 it circles in the round section.
-  Capping its speed at 1.5 to 3.5 m/s does not help. run17 laps both cleanly (2026-12-25).
+  Capping its speed at 1.5 to 3.5 m/s does not help. run17 laps both cleanly (2026-12-25); run18 laps IROS 2024 cleanly and CDC-TF 2025 in 2 of 3 attempts (2026-12-28).
 - **The 2024 builds do not always put the car back at the spawn** between attempts. Run each attempt in its own
   session when that happens (IROS 2024).

@@ -2,9 +2,26 @@
 
 End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
+## rl_policy_run18_s0.npz
+
+The policy to use. run17's recipe, same seed, with the exploration std kept at or above 0.11 during training
+(`--std-floor 0.11`): run17's had collapsed to 0.029, which cost it reliability on ordinary tight roads. 30M steps,
+final weights. No real track in training ([../train/notes/run18.md](../train/notes/run18.md)).
+
+| | |
+|---|---|
+| Observation and network | as run17: 450 numbers, 4 convolutions then 2 layers of 256; 463k weights, about 2 ms a step in numpy |
+| Unseen generated tracks (520, jittered, 3 repeats) | 508 clean (run17 466, run13 504) |
+| Hard tracks (40) / dead ends (160) / divider ends (100) | 32 / 126 / 92 clean (run17 22 / 113 / 83, run13 38 / 88 / 42) |
+| AutoDRIVE, every competition track, 3 runs of 10 laps each | clean on 6 of 7, CDC-TF 2025 2 of 3 (first attempt crashed in lap 1); fresh sessions 6 of 6; best laps ICRA 2026 12.70 s, IROS 2026 10.70 s, practice 7.50 s, ICRA 2025 13.00 s, CDC-TF 2025 10.30 s, IROS 2024 10.80 s, CDC 2024 11.90 s |
+
+One crash in 27 AutoDRIVE attempts, as run17. Faster than run17 on 4 of 7 tracks (mean best lap 10.99 s against
+11.08 s), still about 15 % slower than run13 where both finish. The deploy node and
+`../../autodrive/rl/gym_policy.py` run it.
+
 ## rl_policy_run17_s0.npz
 
-The policy to use. Trained from scratch for 30M steps on the [track bank](../track_bank/README.md): run13's recipe
+The policy before run18. Trained from scratch for 30M steps on the [track bank](../track_bank/README.md): run13's recipe
 plus dead-end and divider tracks with the traps no LiDAR shows in time filled, a teacher that slows at forks, a 1D
 convolutional LiDAR encoder with a trap head, memory of the last 2 s and imitation near trap mouths. Seed 0, final
 weights. No real track in training ([../train/notes/run17.md](../train/notes/run17.md)).

@@ -41,7 +41,7 @@ def check_deploy_actor():
     keep = [n for n in tree.body if getattr(n, 'name', '') == 'actor'
             or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'CONVS')]
     rng, names = np.random.default_rng(0), []
-    for name in ('rl_policy_run13_s1_ema.npz', 'rl_policy_run17_s0.npz'):
+    for name in ('rl_policy_run13_s1_ema.npz', 'rl_policy_run17_s0.npz', 'rl_policy_run18_s0.npz'):
         path = os.path.join(HERE, '..', 'policies', name)
         if not os.path.exists(path):
             continue

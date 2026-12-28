@@ -1,7 +1,7 @@
 #!/bin/bash
 # One test run in headless AutoDRIVE: the driver's server first, then the simulator, closed after.
 #
-#   bash run_autodrive.sh rl ../policies/rl_policy_run17_s0.npz icra_2025 3 10   # a gym policy
+#   bash run_autodrive.sh rl ../policies/rl_policy_run18_s0.npz icra_2025 3 10   # a gym policy
 #   bash run_autodrive.sh pp 1.0 icra_2025 3 10                                     # pure pursuit, x1.0 speed
 #
 # Args: DRIVER (rl|pp), MODEL or SCALE, TRACK (tracks_info.py), EPISODES, LAPS.

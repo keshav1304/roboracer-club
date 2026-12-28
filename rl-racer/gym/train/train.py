@@ -21,6 +21,7 @@ Nathaniel's changes to Rubi's first version:
   trap is closed and reaching its mouth), --scan-conv (a 1D convolutional LiDAR encoder shared by actor and critic,
   scan_net.py) and --trap-aux W (a head on that encoder learns which LiDAR directions lead into a trap; weight W, after
   every PPO update, TrapAux).
+- run18: --std-floor S keeps the exploration std at or above S (StdFloor).
 - --resume also reseeds the model, so two branches from the same checkpoint with the same --seed differ only
   in what --cfg changes.
 
@@ -319,6 +320,28 @@ class LRHold(BaseCallback):
         return True
 
 
+class StdFloor(BaseCallback):
+    """run18: keeps the policy's exploration std at or above `floor` (run17's fell to 0.029 by 30M; run13's stayed
+    near 0.11). Clamps log_std after every PPO update; the mean actions (what the exported policy drives) are free."""
+
+    def __init__(self, floor):
+        super().__init__()
+        self.low = math.log(floor)
+
+    def _clamp(self):
+        with torch.no_grad():
+            self.model.policy.log_std.clamp_(min=self.low)
+
+    def _on_training_start(self):
+        self._clamp()
+
+    def _on_rollout_start(self):
+        self._clamp()
+
+    def _on_step(self):
+        return True
+
+
 class StopAt(BaseCallback):
     """Ends training once `at` steps are done (0 = never), leaving the schedules planned over the full --steps."""
 
@@ -500,6 +523,7 @@ if __name__ == '__main__':
     ap.add_argument('--imitate-dead', type=float, default=0.0, help='run15: extra imitation weight near dead ends')
     ap.add_argument('--imitate-speed', type=float, default=1.0, help="run15: the teacher's share of its planned speed")
     ap.add_argument('--imitate-throttle', action='store_true', help='run15: imitate the throttle too, not only steering')
+    ap.add_argument('--std-floor', type=float, default=0.0, help='run18: lowest exploration std (0 = no floor)')
     ap.add_argument('--ema', type=float, default=0.0, help='run11: also save weight averages with this decay per update')
     a = ap.parse_args()
 
@@ -608,6 +632,9 @@ if __name__ == '__main__':
     if a.trap_aux:
         cbs.append(TrapAux(a.trap_aux))
         print(f'trap head: weight {a.trap_aux}, which LiDAR bins lead into a dead end or divider end', flush=True)
+    if a.std_floor:
+        cbs.append(StdFloor(a.std_floor))
+        print(f'exploration std kept at or above {a.std_floor}', flush=True)
     stopper = StopFile(a.stop_file)
     cbs.append(stopper)
     ema = EMA(a.ema, a.ckpt, out) if a.ema > 0 else None
