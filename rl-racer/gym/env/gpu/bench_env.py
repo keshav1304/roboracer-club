@@ -1,0 +1,103 @@
+"""Throughput of the whole batched env (BatchRaceEnv.step, resets included) against RaceEnvV2 in one process. From
+rl-racer/gym:
+
+    python env/gpu/bench_env.py                       # Warp CPU device: 64, 1,024 and 4,096 cars
+    python env/gpu/bench_env.py --device cuda:0 --cars 1024,4096,16384
+
+Both run run18's settings on the same 8 tracks with the same simple driver (steering toward the middle of the free
+space in the scan, throttle a little above the brake zone), so cars crash and reset at a realistic rate. Reports
+car-steps per second (one car, one 50 ms control step) and the share of steps that ended an episode.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GYM = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(GYM, 'env'))
+sys.path.insert(0, os.path.join(GYM, 'track_bank'))
+
+import warp as wp                                          # noqa: E402
+
+wp.config.quiet = True
+
+import contract as C                                       # noqa: E402
+import race_env_v2 as E                                    # noqa: E402
+
+RUN18 = dict(power_lat=8.0, max_laps=3, tip_share=0.3, max_steps=150, scan_pool='meanmin',
+             reward_weights={'time': 1.0, 'crash': 300}, memory=(5, 10, 20, 40))
+BEAM_ANGLE = (np.arange(C.LIDAR_BINS) + 0.5) / C.LIDAR_BINS * C.FOV - C.FOV / 2
+
+
+def driver(obs):
+    """Steer toward the scan-weighted direction of free space; throttle action 0.0 (about 0.17 throttle)."""
+    xp = np if isinstance(obs, np.ndarray) else __import__('torch')
+    scan = obs[..., :C.LIDAR_BINS]
+    ang = xp.asarray(BEAM_ANGLE) if xp is np else xp.as_tensor(BEAM_ANGLE, dtype=obs.dtype, device=obs.device)
+    w = scan ** 4
+    steer = (w * ang).sum(-1) / (w.sum(-1) + 1e-6) / 0.6
+    a = xp.stack([steer.clip(-1, 1), xp.zeros_like(steer)], -1) if xp is np else \
+        xp.stack([steer.clamp(-1, 1), xp.zeros_like(steer)], -1)
+    return a
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--device', default='cpu')
+    ap.add_argument('--cars', default='64,1024,4096')
+    ap.add_argument('--steps', type=int, default=30)
+    ap.add_argument('--lidar', choices=('f32', 'f64'), default='f32')
+    a = ap.parse_args()
+    import torch
+    import bank as TB
+    from batch_env import BatchRaceEnv
+    from gpu_bank import GpuBank
+    wp.init()
+    entries = [(os.path.join(E.T.V2_TRACKS, 'icra'), False, False)]
+    entries += [TB.entries([i], 'concave_styled')[k % 4] for k, i in enumerate(TB.split('concave_styled')[1][:4])]
+    entries += [TB.entries([i], 'hairpin_styled')[k % 4] for k, i in enumerate(TB.split('hairpin_styled')[1][:3])]
+    E.preload(entries)
+    tracks = [E.TRACKS[e] for e in entries]
+    bank = GpuBank(tracks=tracks, wall_margin=0.045, device=a.device, pool_size=256, lidar64=a.lidar == 'f64')
+    rows = []
+    for n in [int(v) for v in a.cars.split(',')]:
+        env = BatchRaceEnv(bank, n, seed=0, lidar_precision=a.lidar, **RUN18)
+        obs = env.reset()
+        obs, *_ = env.step(driver(obs))                       # warm up (kernel build)
+        wp.synchronize_device(a.device)
+        done = 0
+        t = time.perf_counter()
+        for _ in range(a.steps):
+            obs, r, term, trunc, info = env.step(driver(obs))
+            done += int((term | trunc).sum())
+        wp.synchronize_device(a.device)
+        sec = time.perf_counter() - t
+        rows.append((n, n * a.steps / sec, done / (n * a.steps)))
+        print(f'batched env, {n} cars: {n * a.steps / sec:,.0f} car-steps/s, {done / (n * a.steps):.1%} of steps ended '
+              f'an episode', flush=True)
+    # the CPU env, one process
+    env = E.make_env(seed=0, bank=entries, wall_margin=0.045, **RUN18)
+    obs, _ = env.reset()
+    n_steps, done = 600, 0
+    t = time.perf_counter()
+    for _ in range(n_steps):
+        obs, r, term, trunc, info = env.step(driver(obs))
+        if term or trunc:
+            done += 1
+            obs, _ = env.reset()
+    sec = time.perf_counter() - t
+    print(f'RaceEnvV2, one process: {n_steps / sec:,.0f} steps/s, {done / n_steps:.1%} of steps ended an episode')
+    print('\n| cars | batched env car-steps/s | steps ending an episode |\n|---|---|---|')
+    for n, sps, d in rows:
+        print(f'| {n} | {sps:,.0f} | {d:.1%} |')
+    print(f'| RaceEnvV2, 1 process | {n_steps / sec:,.0f} | {done / n_steps:.1%} |')
+
+
+if __name__ == '__main__':
+    main()

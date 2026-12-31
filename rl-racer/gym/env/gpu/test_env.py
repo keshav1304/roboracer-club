@@ -161,13 +161,21 @@ def main():
     kinds = dict(wall=0, slide=0, spin=0, stall=0, power=0)
     flips = flips_after = 0
     lap_dt, d_pos = [], []
+    teach_n = teach_ok = 0
+    teach_worst = []
     flipped = np.zeros(n, bool)
     lap_steps = 0
     for step in range(a.steps):
         acts = np.zeros((n, 2), np.float32)
+        teach_g = genv.expert_action(a.speed).cpu().numpy()
         for i, env in enumerate(cpu):
             if alive[i]:
-                acts[i] = np.clip(env.expert_action(a.speed) + rng.normal(0, 0.05, 2), -1, 1)
+                teach_c = env.expert_action(a.speed)
+                dt_a = np.abs(teach_c - teach_g[i])
+                teach_n += 1
+                teach_ok += bool(dt_a.max() <= 1e-3)
+                teach_worst.append(float(dt_a.max()))
+                acts[i] = np.clip(teach_c + rng.normal(0, 0.05, 2), -1, 1)
         dts, tobs = np.full(n, 0.05), np.full(n, 0.05)
         res_c = [None] * n
         before = [(env.prev_i, env.prev_s) for env in cpu]
@@ -259,6 +267,10 @@ def main():
     print(f'rear-axle position, CPU vs batched: median {np.median(d_pos):.4f} mm, p99 {np.percentile(d_pos, 99):.4f} mm, '
           f'max {d_pos.max():.4f} mm; lap times: {len(lap_dt)} laps, worst difference '
           f'{max(lap_dt, default=0.0):.3f} s')
+    tw = np.array(teach_worst)
+    print(f'teacher action (batched expert_action vs RaceEnvV2.expert_action): within 1e-3 on {teach_ok}/{teach_n} '
+          f'car-steps, median difference {np.median(tw):.1e}, p99 {np.percentile(tw, 99):.1e}, max {tw.max():.2f} '
+          f'(the CPU teacher at the CPU state, the batched one at the batched state)')
     print(f'reset observations: worst |difference| {reset_d:.2e} (scan bins off on '
           f'{sum(v[0] for v in scan_off.values())} cars: same causes as below, checked from step 1 on)')
     for k, name in (('scan', 'LiDAR bins'), ('tail', 'speed / steering / yaw rate / accelerations / memory poses'),
@@ -277,7 +289,7 @@ def main():
           f'past scan that was off {mem_unexplained[:5]}')
     for m in mismatch[:20]:
         print('  MISMATCH', m)
-    ok = not mismatch and not mem_unexplained and max(lap_dt, default=0.0) <= 0.0011
+    ok = not mismatch and not mem_unexplained and max(lap_dt, default=0.0) <= 0.0011 and teach_ok >= 0.99 * teach_n
     print('PASS' if ok else f'FAIL ({len(mismatch)} car-steps outside tolerance {TOL})')
     sys.exit(0 if ok else 1)
 

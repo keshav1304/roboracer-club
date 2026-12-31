@@ -34,6 +34,7 @@ import warp as wp                                          # noqa: E402
 
 import contract as C                                       # noqa: E402
 import race_env_v2 as E                                    # noqa: E402
+import teacher as TE                                       # noqa: E402
 import vehicle as V                                        # noqa: E402
 from sim import BatchLidar, TorchPhysics                   # noqa: E402
 
@@ -87,6 +88,7 @@ class BatchRaceEnv:
         self.mem_pose, self.mem_len, self.mem_last = f64(n, L, 3), i64(n), i64(n)
         self.mem_size = L
         self.shaping_k = float(self.w['shaping'])
+        self.teacher_i = torch.full((n,), -1, dtype=torch.long, device=td)   # teacher.Teacher._i, -1 = None
 
     # ---- small helpers -------------------------------------------------------------------------------
     def _u(self, m, lo, hi):
@@ -272,11 +274,54 @@ class BatchRaceEnv:
         self.stall_t[idx], self.power_over[idx] = z, 0
         self.prev_phi[idx] = self.phi(t, i, ey)
         self.mem_len[idx] = 0
+        self.teacher_i[idx] = -1                                          # tr.teacher.reset()
         obs = self._observe(idx, x, y, yaw, v0, z)
         if not hasattr(self, '_obs'):
             self._obs = torch.zeros(self.n, self.obs_dim, dtype=torch.float32, device=self.td)
         self._obs[idx] = obs
         return self._obs.clone() if len(idx) == self.n else obs
+
+    # ---- teacher ---------------------------------------------------------------------------------------
+    def expert_action(self, speed_scale: float = 1.0):
+        """RaceEnvV2.expert_action for every car: teacher.Teacher.action (pure pursuit on the teacher line, its speed
+        plan x speed_scale) at the true rear-axle state, as an action [cars, 2] (float32). Keeps each car's line index
+        like the CPU teacher (global search after a reset, then +-30 points)."""
+        torch = self.torch
+        b, t = self.bank, self.track
+        x, y, yaw, v = self.phys.rear_axle()
+        m = b.m[t]
+        glob = self.teacher_i < 0
+        lx, ly = b.line[t, :, 0], b.line[t, :, 1]
+        ar = torch.arange(b.line.shape[1], device=self.td)[None]
+        d2g = torch.where(ar < m[:, None], (lx - x[:, None]) ** 2 + (ly - y[:, None]) ** 2,
+                          torch.full_like(lx, float('inf')))
+        ig = torch.argmin(d2g, 1)
+        win = (self.teacher_i.clamp(min=0)[:, None] + torch.arange(-30, 31, device=self.td)[None]) % m[:, None]
+        d2w = (torch.gather(lx, 1, win) - x[:, None]) ** 2 + (torch.gather(ly, 1, win) - y[:, None]) ** 2
+        iw = torch.gather(win, 1, torch.argmin(d2w, 1)[:, None])[:, 0]
+        i = torch.where(glob, ig, iw)
+        self.teacher_i = i.clone()
+        la = 0.5 + 0.25 * v.clamp(min=0.0)
+        if TE.LOOK_RADIUS:
+            ahead = (i[:, None] + torch.arange(15, device=self.td)[None]) % m[:, None]
+            kmax = torch.gather(b.line_k[t], 1, ahead).amax(1)
+            la = torch.clamp(torch.minimum(la, TE.LOOK_RADIUS / kmax.clamp(min=1e-6)), min=0.25)
+        j = (i + torch.round(la / 0.1).long()) % m                         # round half to even, as Python's round
+        tx, ty = b.line[t, j, 0], b.line[t, j, 1]
+        dx, dy = tx - x, ty - y
+        xc = torch.cos(yaw) * dx + torch.sin(yaw) * dy
+        yc = -torch.sin(yaw) * dx + torch.cos(yaw) * dy
+        steer = torch.atan(2.0 * yc / (xc * xc + yc * yc).clamp(min=1e-6) * C.WHEELBASE) / C.MAX_STEER
+        k = (i + torch.round(0.15 * v.clamp(min=1.0) / 0.1).long()) % m
+        target = speed_scale * b.line_v[t, k]
+        thr = torch.where(v > target + 0.4, torch.zeros_like(v), (target / TE.V_PER_THR).clamp(max=C.MAX_THROTTLE))
+        steer = steer.clamp(-1.0, 1.0)
+        # contract.commands_to_action
+        limit = self.envelope(v) / C.MAX_STEER if self.use_envelope else torch.ones_like(v)
+        a0 = (steer / limit.clamp(min=1e-6)).clamp(-1.0, 1.0)
+        a1 = torch.where(thr <= 0.0, torch.full_like(thr, -1.0),
+                         C.BRAKE_ZONE + (1.0 - C.BRAKE_ZONE) * (thr / C.MAX_THROTTLE).clamp(0.0, 1.0))
+        return torch.stack([a0, a1], 1).float()
 
     # ---- step -----------------------------------------------------------------------------------------
     def step(self, actions, dt=None, t_obs=None):

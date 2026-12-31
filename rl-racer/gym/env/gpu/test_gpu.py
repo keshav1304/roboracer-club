@@ -238,6 +238,11 @@ def compare_lidar(rolls, tracks, pack, device, g=None, every=4):
     min_err = np.abs(min_g - min_c).ravel() * C.MAX_RANGE * 100
     out = dict(scans=len(poses), beam=stats(beam_err), mean_bins=stats(mean_err), min_bins=stats(min_err),
                capped=int((iters >= lid.max_iter).sum()), max_iters=int(iters.max()), mean_iters=float(iters.mean()))
+    if pack.lidar64:                                           # the float64 kernel, same poses (in float64)
+        r64 = BatchLidar(pack, precision='f64').scan(poses, tids)
+        out['beam64'] = stats(np.abs(r64 - cpu_scans).ravel() * 100)
+        out['mean_bins64'] = stats(np.abs(np.stack([C.preprocess_scan(s) for s in r64]) - mean_c).ravel() * C.MAX_RANGE * 100)
+        out['min_bins64'] = stats(np.abs(np.stack([C.preprocess_scan_min(s) for s in r64]) - min_c).ravel() * C.MAX_RANGE * 100)
     if g is not None:                                          # end to end: GPU poses, GPU scan
         e2e = lid.scan(np.array(gpu_poses), tids)
         mg, ng = lid.pool(e2e)
@@ -316,7 +321,17 @@ def bench_gpu(tracks, pack, device, n, steps, poses_pool, kahan=True):
     wp.synchronize_device(device)
     lidar_k = n * steps / (time.perf_counter() - t)
     both_k = 1.0 / (1.0 / phys_k + 1.0 / lidar_k)
-    return dict(phys_full=phys_full, phys_kernel=phys_k, lidar_kernel=lidar_k, both_kernel=both_k)
+    lid64 = BatchLidar(pack, precision='f64')
+    pose64 = wp.array(pose.astype(np.float64), device=device)
+    r, _ = lid64.scan_wp(pose64, tid_wp)
+    wp.synchronize_device(device)
+    t = time.perf_counter()
+    for s in range(steps):
+        r, _ = lid64.scan_wp(pose64, tid_wp)
+        lid64.pool_wp(r, 0.02, 0.01, s)
+    wp.synchronize_device(device)
+    lidar64_k = n * steps / (time.perf_counter() - t)
+    return dict(phys_full=phys_full, phys_kernel=phys_k, lidar_kernel=lidar_k, both_kernel=both_k, lidar64_kernel=lidar64_k)
 
 
 def bench_cpu(tracks, poses_pool, n, steps):
@@ -382,6 +397,8 @@ def report(res, path):
     a('| quantity | median | p95 | p99 | max | share over 1 cm |')
     a('|---|---|---|---|---|---|')
     for k, name in (('beam', 'single beams (1,081)'), ('mean_bins', 'mean bins (108)'), ('min_bins', 'min bins (108)'),
+                    ('beam64', 'single beams, float64 kernel'), ('mean_bins64', 'mean bins, float64 kernel'),
+                    ('min_bins64', 'min bins, float64 kernel'),
                     ('e2e_mean_bins', 'mean bins, Warp poses (end to end)'),
                     ('e2e_min_bins', 'min bins, Warp poses (end to end)')):
         if k in li:
@@ -399,10 +416,11 @@ def report(res, path):
     a(f"## Throughput, car-steps/s (one car, one 50 ms control step: 200 sub-steps + 1,081 beams + pooling)\n")
     a(f"Warp device: {res['device']} ({res['device_name']}). CPU path: numba + ScanSimulator2D, one process, "
       f"one core. Physics with the wall check off on both sides, so every car runs all 200 sub-steps.\n")
-    a('| cars | Warp physics, whole step (host bookkeeping incl.) | Warp physics kernel | Warp LiDAR + pooling kernels | Warp physics + LiDAR kernels |')
-    a('|---|---|---|---|---|')
+    a('| cars | Warp physics, whole step (host bookkeeping incl.) | Warp physics kernel | Warp LiDAR + pooling kernels | Warp physics + LiDAR kernels | Warp LiDAR float64 + pooling |')
+    a('|---|---|---|---|---|---|')
     for n, b in res['bench_gpu'].items():
-        a(f"| {n} | {b['phys_full']:,.0f} | {b['phys_kernel']:,.0f} | {b['lidar_kernel']:,.0f} | {b['both_kernel']:,.0f} |")
+        a(f"| {n} | {b['phys_full']:,.0f} | {b['phys_kernel']:,.0f} | {b['lidar_kernel']:,.0f} | {b['both_kernel']:,.0f} | "
+          f"{b['lidar64_kernel']:,.0f} |")
     b = res['bench_cpu']
     a('')
     a(f"CPU path ({b['n']} cars in a loop): physics {b['phys']:,.0f}, LiDAR + pooling {b['lidar']:,.0f}, "
@@ -439,7 +457,7 @@ def main():
     t0 = time.time()
     rolls = make_rollouts(tracks, a.per_track)
     print(f'{len(rolls)} CPU rollouts in {time.time() - t0:.0f} s', flush=True)
-    pack = TrackPack(tracks, WALL_MARGIN, device=a.device)
+    pack = TrackPack(tracks, WALL_MARGIN, device=a.device, lidar64=True)
     t0 = time.time()
     g = replay_gpu(rolls, pack, a.device, kahan=not a.no_kahan)
     print(f'Warp replay in {time.time() - t0:.1f} s (includes kernel build on first use)', flush=True)
