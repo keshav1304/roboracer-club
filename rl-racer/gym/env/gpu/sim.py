@@ -228,13 +228,17 @@ class BatchLidar:
         self._buf = {}
 
     def _bufs(self, n):
-        if n not in self._buf:
+        """Output buffers for n cars: views of the first n rows of buffers sized to the next power of two, so the many
+        different batch sizes of masked resets reuse a few allocations. A later call of the same capacity overwrites
+        them: copy what you keep."""
+        cap = 1 << max(0, int(n - 1).bit_length())
+        if cap not in self._buf:
             d = self.device
-            self._buf[n] = (wp.zeros((n, self.num_beams), dtype=wp.float32, device=d),
-                            wp.zeros((n, self.num_beams), dtype=wp.int32, device=d),
-                            wp.zeros((n, C.LIDAR_BINS), dtype=wp.float32, device=d),
-                            wp.zeros((n, C.LIDAR_BINS), dtype=wp.float32, device=d))
-        return self._buf[n]
+            self._buf[cap] = (wp.zeros((cap, self.num_beams), dtype=wp.float32, device=d),
+                              wp.zeros((cap, self.num_beams), dtype=wp.int32, device=d),
+                              wp.zeros((cap, C.LIDAR_BINS), dtype=wp.float32, device=d),
+                              wp.zeros((cap, C.LIDAR_BINS), dtype=wp.float32, device=d))
+        return tuple(b[:n] for b in self._buf[cap])
 
     def scan_wp(self, pose, track):
         """pose: warp or numpy [cars, 3] (LiDAR x, y, yaw; float64 for precision f64). Returns the warp arrays
