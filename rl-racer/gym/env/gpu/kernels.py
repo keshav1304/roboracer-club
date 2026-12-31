@@ -528,3 +528,67 @@ def pool_scan(ranges: wp.array2d(dtype=float), n_beams: int, n_bins: int, max_ra
         lo = wp.min(lo, v)
     mean_out[car, j] = acc / float(cnt) / max_range
     min_out[car, j] = lo / max_range
+
+
+# ---- LiDAR in float64 (optional) -------------------------------------------------------------------
+# float32 ray marching lands in the neighbouring cell on about 1.4e-4 of beams (one cell, 5 cm: the position after
+# many steps rounds differently; a float32 emulation of trace_ray reproduces every such beam). This variant marches in
+# float64 on a float64 distance field and matches ScanSimulator2D beam for beam. It costs fp64 arithmetic, which is
+# slow on consumer GPUs: measure before training with it.
+@wp.func
+def dt_at64(x: wp.float64, y: wp.float64, dt: wp.array(dtype=wp.float64), off: int, H: int, W: int,
+            ox: wp.float64, oy: wp.float64, res: wp.float64):
+    xt = x - ox
+    yt = y - oy
+    if xt < wp.float64(0.0) or xt >= wp.float64(W) * res or yt < wp.float64(0.0) or yt >= wp.float64(H) * res:
+        return dt[off + H * W - 1]
+    return dt[off + int(yt / res) * W + int(xt / res)]
+
+
+@wp.kernel
+def lidar_scan64(pose: wp.array2d(dtype=wp.float64), car_track: wp.array(dtype=wp.int32),
+                 dt: wp.array(dtype=wp.float64), g_off: wp.array(dtype=wp.int32), g_h: wp.array(dtype=wp.int32),
+                 g_w: wp.array(dtype=wp.int32), g_ox: wp.array(dtype=wp.float64), g_oy: wp.array(dtype=wp.float64),
+                 g_res: wp.array(dtype=wp.float64), sines: wp.array(dtype=wp.float64),
+                 cosines: wp.array(dtype=wp.float64), n_beams: int, theta_dis: int, angle_min: wp.float64,
+                 theta_inc: wp.float64, eps: wp.float64, max_range: wp.float64, max_iter: int,
+                 ranges: wp.array2d(dtype=float), iters: wp.array2d(dtype=wp.int32)):
+    tid = wp.tid()
+    car = tid // n_beams
+    b = tid - car * n_beams
+    tr = car_track[car]
+    off = g_off[tr]
+    H = g_h[tr]
+    W = g_w[tr]
+    ox = g_ox[tr]
+    oy = g_oy[tr]
+    res = g_res[tr]
+    dis = wp.float64(theta_dis)
+    two_pi = wp.float64(6.283185307179586)
+    ti = dis * (pose[car, 2] + angle_min) / two_pi
+    ti = ti - wp.trunc(ti / dis) * dis
+    while ti < wp.float64(0.0):
+        ti = ti + dis
+    ti = ti + wp.float64(b) * theta_inc
+    while ti >= dis:
+        ti = ti - dis
+    idx = int(ti)
+    s = sines[idx]
+    c = cosines[idx]
+    x = pose[car, 0]
+    y = pose[car, 1]
+    d = dt_at64(x, y, dt, off, H, W, ox, oy, res)
+    total = d
+    n = int(0)
+    while d > eps and total <= max_range and n < max_iter:
+        x = x + d * c
+        y = y + d * s
+        d = dt_at64(x, y, dt, off, H, W, ox, oy, res)
+        total = total + d
+        n += 1
+    if total > max_range:
+        total = max_range
+    if total < wp.float64(0.0):
+        total = wp.float64(0.0)
+    ranges[car, b] = float(total)
+    iters[car, b] = n

@@ -266,7 +266,7 @@ def compare_lidar(rolls, tracks, pack, device, g=None, every=4):
 
 def stats(e):
     return dict(median=float(np.median(e)), p95=float(np.percentile(e, 95)), p99=float(np.percentile(e, 99)),
-                max=float(e.max()))
+                max=float(e.max()), over_1cm=float((e > 1.0).mean()))
 
 
 # ---- throughput -----------------------------------------------------------------------------------
@@ -379,14 +379,15 @@ def report(res, path):
         a('')
     li = res['lidar']
     a(f"## LiDAR vs ScanSimulator2D + contract pooling, at the CPU's poses ({li['scans']} scans), cm\n")
-    a('| quantity | median | p95 | p99 | max |')
-    a('|---|---|---|---|---|')
+    a('| quantity | median | p95 | p99 | max | share over 1 cm |')
+    a('|---|---|---|---|---|---|')
     for k, name in (('beam', 'single beams (1,081)'), ('mean_bins', 'mean bins (108)'), ('min_bins', 'min bins (108)'),
                     ('e2e_mean_bins', 'mean bins, Warp poses (end to end)'),
                     ('e2e_min_bins', 'min bins, Warp poses (end to end)')):
         if k in li:
             s = li[k]
-            a(f"| {name} | {s['median']:.5f} | {s['p95']:.5f} | {s['p99']:.4f} | {s['max']:.3f} |")
+            a(f"| {name} | {s['median']:.5f} | {s['p95']:.5f} | {s['p99']:.4f} | {s['max']:.3f} | "
+              f"{100 * s['over_1cm']:.4f} % |")
     a('')
     nz = li['noise']
     a(f"Ray marching: {li['mean_iters']:.1f} steps per beam on average, at most {li['max_iters']}, "
