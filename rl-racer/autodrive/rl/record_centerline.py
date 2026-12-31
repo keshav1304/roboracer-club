@@ -24,6 +24,9 @@ from autodrive_env import AutoDriveEnv, MAX_STEER, THROTTLE_PER_MPS, WHEELBASE, 
 from track import TRACKS_DIR
 
 FOV_DEG = 270.0                 # 1081 beams from -135 deg (right) to +135 deg (left)
+# m, the LIDAR ahead of the reported pose (the rear axle). Hits projected from the pose itself land up to this far
+# off in the turns: repeated scans of the same walls then cover about twice as many 5 cm cells (2026-12-22)
+LIDAR_X = 0.268
 CAR_HALF_WIDTH = 0.25           # m, with a margin, for the disparity extender
 DISPARITY_M = 0.3
 GAP_FOV_DEG = 100.0             # only steer at gaps within this angle either side of straight ahead
@@ -124,7 +127,8 @@ def drive_lap(env: AutoDriveEnv, speed: float, gain: float, flip: bool, max_s: f
             r = env._last_lidar[::6]
             a = angles[::6] + f.yaw
             ok = r < 9.5
-            scans.append(np.column_stack([f.x + r[ok] * np.cos(a[ok]), f.y + r[ok] * np.sin(a[ok])]))
+            lx, ly = f.x + LIDAR_X * math.cos(f.yaw), f.y + LIDAR_X * math.sin(f.yaw)   # beams start at the LIDAR
+            scans.append(np.column_stack([lx + r[ok] * np.cos(a[ok]), ly + r[ok] * np.sin(a[ok])]))
         dist += math.hypot(f.x - prev[0], f.y - prev[1])
         prev = (f.x, f.y)
         log.append((f.x, f.y, f.yaw, left, right, f.speed, info['crashes'], f.lap_count))

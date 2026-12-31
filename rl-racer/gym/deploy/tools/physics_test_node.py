@@ -5,6 +5,7 @@ straight and has room ahead, the throttle is overridden with a test command unti
 Trigger speeds cycle through --speeds so the tests cover low to high speed. Runs for --duration simulator seconds,
 whatever the laps and wall contacts. The log has an extra column 'test' (1 while the test command is applied).
 
+  (run7's policy was removed 2026-12-31: git show 4329338:rl-racer/gym/policies/rl_policy_run7_L_50M.npz > rl_policy_run7_L_50M.npz)
   python3 tools/physics_test_node.py rl_policy_run7_L_50M.npz --car roboracer_1 --mode brake --tag brake_icra26
 Original description:
 Drive the AutoDRIVE car with a gym policy (train/export_policy.py). Needs numpy and ROS 2 only.

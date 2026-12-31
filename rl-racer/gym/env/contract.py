@@ -139,19 +139,33 @@ def _clean_scan(ranges) -> np.ndarray:
     return np.clip(np.nan_to_num(scan, nan=MAX_RANGE, posinf=MAX_RANGE, neginf=0.0), 0.0, MAX_RANGE)
 
 
+_BIN_STARTS = {}
+
+
+def _bin_starts(n: int) -> np.ndarray:
+    """Where each of the LIDAR_BINS bins starts in n ranges, cut as np.array_split cuts them (the first n % 108 bins
+    one longer). Cached per n."""
+    if n not in _BIN_STARTS:
+        _BIN_STARTS[n] = np.r_[0, np.cumsum([len(c) for c in np.array_split(np.arange(n), LIDAR_BINS)])[:-1]]
+    return _BIN_STARTS[n]
+
+
 def preprocess_scan(ranges) -> np.ndarray:
-    """1081 (or any number of) LiDAR ranges -> 108 values in 0..1. Same as the v1 contract."""
+    """1081 (or any number of) LiDAR ranges -> 108 values in 0..1: the mean of each bin. Same as the v1 contract
+    (run17: summed with np.add.reduceat instead of a Python loop over np.array_split, about 10x faster; equal to the
+    loop's means to float32 rounding)."""
     scan = _clean_scan(ranges)
-    bins = np.array([c.mean() for c in np.array_split(scan, LIDAR_BINS)], dtype=np.float32)
-    return bins / MAX_RANGE
+    st = _bin_starts(len(scan))
+    sums = np.add.reduceat(scan.astype(np.float64), st)
+    counts = np.diff(np.r_[st, len(scan)])
+    return (sums / counts / MAX_RANGE).astype(np.float32)
 
 
 def preprocess_scan_min(ranges) -> np.ndarray:
     """run11 (obs v3): the closest return in each of the same 108 bins, in 0..1. Keeps wall edges and pocket tips
     that the mean blurs."""
     scan = _clean_scan(ranges)
-    bins = np.array([c.min() for c in np.array_split(scan, LIDAR_BINS)], dtype=np.float32)
-    return bins / MAX_RANGE
+    return (np.minimum.reduceat(scan, _bin_starts(len(scan))) / MAX_RANGE).astype(np.float32)
 
 
 # run11: scan_pool 'mean' = the v2 observation (114). 'meanmin' = obs v3 (222): 108 mean bins, 108 min bins, then
@@ -218,7 +232,8 @@ def obs_spec(policy) -> dict:
     """What a policy expects to see, as make_env arguments. policy: a stable-baselines3 model or an exported file's
     dict. Policies from before the memory say nothing about it, so their size decides."""
     if isinstance(policy, dict):
-        n, pool, memory = policy['w1'].shape[1], policy.get('scan_pool'), policy.get('memory_offsets', ())
+        n = int(policy['obs_dim']) if 'obs_dim' in policy else policy['w1'].shape[1]   # run17: conv encoders record it
+        pool, memory = policy.get('scan_pool'), policy.get('memory_offsets', ())
         spec = None if pool is None else {'scan_pool': str(pool), 'memory': tuple(int(k) for k in memory)}
     else:
         n, spec = policy.observation_space.shape[0], getattr(policy, 'obs_spec', None)
@@ -253,3 +268,34 @@ def metadata(scan_pool: str = 'mean', memory=()) -> dict:
                 brake_zone=BRAKE_ZONE, min_drive_throttle=MIN_DRIVE_THROTTLE, control_hz=CONTROL_HZ,
                 lidar_bins=LIDAR_BINS, max_range=MAX_RANGE, speed_norm=SPEED_NORM, yaw_rate_norm=YAW_RATE_NORM,
                 accel_norm=ACCEL_NORM, env_speeds=ENV_SPEEDS, env_wheel=ENV_WHEEL)
+
+
+# ---- the exported actor ------------------------------------------------------------------------------
+def actor_numpy(p):
+    """act(obs) -> action in -1..1 for an exported policy's weights (train/export_policy.py), numpy only. Plain:
+    tanh(w1 o + b1) -> tanh(w2 . + b2) -> w3 . + b3. run17 (scan_net.ScanConv, keys c1w...): the scan part of o
+    (scan_channels x scan_bins) goes through the 1D convolutions (kernel 5, padding 2, ReLU, strides conv_strides),
+    flattened and joined to o in front of w1."""
+    w = [(np.asarray(p[f'w{i}'], np.float64), np.asarray(p[f'b{i}'], np.float64)) for i in (1, 2, 3)]
+    convs = []
+    if 'c1w' in p:
+        strides = [int(x) for x in np.asarray(p['conv_strides']).ravel()]
+        convs = [(np.asarray(p[f'c{i + 1}w'], np.float64), np.asarray(p[f'c{i + 1}b'], np.float64), st)
+                 for i, st in enumerate(strides)]
+        bins, ch = int(p['scan_bins']), int(p['scan_channels'])
+
+    def act(o):
+        o = np.asarray(o, np.float64)
+        x = o
+        if convs:
+            h = o[:ch * bins].reshape(ch, bins)
+            for cw, cb, st in convs:
+                k = cw.shape[2]
+                win = np.lib.stride_tricks.sliding_window_view(np.pad(h, ((0, 0), (k // 2, k // 2))), k, axis=1)[:, ::st]
+                h = np.maximum(np.einsum('ock,clk->ol', cw, win) + cb[:, None], 0.0)
+            x = np.concatenate([h.ravel(), o])
+        h = np.tanh(w[0][0] @ x + w[0][1])
+        h = np.tanh(w[1][0] @ h + w[1][1])
+        return np.clip(w[2][0] @ h + w[2][1], -1.0, 1.0).astype(np.float32)
+    return act
+

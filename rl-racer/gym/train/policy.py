@@ -12,11 +12,7 @@ def load_policy(path):
     """(act, spec): act(obs) -> action, and make_env(**spec) gives the observation act expects."""
     if path.endswith('.npz'):
         p = dict(np.load(path))
-
-        def act(o):
-            h = np.tanh(p['w1'] @ o + p['b1'])
-            h = np.tanh(p['w2'] @ h + p['b2'])
-            return np.clip(p['w3'] @ h + p['b3'], -1, 1).astype(np.float32)
+        act = C.actor_numpy(p)
         return act, C.obs_spec(p)
     import torch
     from stable_baselines3 import PPO

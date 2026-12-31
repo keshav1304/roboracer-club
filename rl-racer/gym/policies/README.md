@@ -2,9 +2,51 @@
 
 End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
-## rl_policy_run13_s1_ema.npz
+**Only `rl_policy_run18_s0.npz` is kept here** (2026-12-31). The other policy files below were removed; each section keeps how it was trained, and `train/notes/` has every run's settings, so any of them can be retrained. To get a file back:
 
-The policy to use. Trained for 50M steps on the [track bank](../track_bank/README.md) with dead ends on 120 of the 300
+```bash
+git show 4329338:rl-racer/gym/policies/rl_policy_run13_s1_ema.npz > rl_policy_run13_s1_ema.npz   # run7, run11, run13, v2_*
+git show 3771b9b:rl-racer/gym/policies/rl_policy_run17_s0.npz > rl_policy_run17_s0.npz        # run17
+```
+
+## rl_policy_run18_s0.npz
+
+The policy to use. run17's recipe, same seed, with the exploration std kept at or above 0.11 during training
+(`--std-floor 0.11`): run17's had collapsed to 0.029, which cost it reliability on ordinary tight roads. 30M steps,
+final weights. No real track in training ([../train/notes/run18.md](../train/notes/run18.md)).
+
+| | |
+|---|---|
+| Observation and network | as run17: 450 numbers, 4 convolutions then 2 layers of 256; 463k weights, about 2 ms a step in numpy |
+| Unseen generated tracks (520, jittered, 3 repeats) | 508 clean (run17 466, run13 504) |
+| Hard tracks (40) / dead ends (160) / divider ends (100) | 32 / 126 / 92 clean (run17 22 / 113 / 83, run13 38 / 88 / 42) |
+| AutoDRIVE, every competition track, 3 runs of 10 laps each | clean on 6 of 7, CDC-TF 2025 2 of 3 (first attempt crashed in lap 1); fresh sessions 6 of 6; best laps ICRA 2026 12.70 s, IROS 2026 10.70 s, practice 7.50 s, ICRA 2025 13.00 s, CDC-TF 2025 10.30 s, IROS 2024 10.80 s, CDC 2024 11.90 s |
+
+One crash in 27 AutoDRIVE attempts, as run17. Faster than run17 on 4 of 7 tracks (mean best lap 10.99 s against
+11.08 s), still about 15 % slower than run13 where both finish. The deploy node and
+`../../autodrive/rl/gym_policy.py` run it.
+
+## rl_policy_run17_s0.npz (file removed 2026-12-31)
+
+The policy before run18. Trained from scratch for 30M steps on the [track bank](../track_bank/README.md): run13's recipe
+plus dead-end and divider tracks with the traps no LiDAR shows in time filled, a teacher that slows at forks, a 1D
+convolutional LiDAR encoder with a trap head, memory of the last 2 s and imitation near trap mouths. Seed 0, final
+weights. No real track in training ([../train/notes/run17.md](../train/notes/run17.md)).
+
+| | |
+|---|---|
+| Observation | 450 numbers: mean and closest LiDAR, plus the closest walls 0.25, 0.5, 1 and 2 s back |
+| Network | 4 convolutions over the scan (32, 64, 64, 64 channels), then 2 layers of 256; 463k weights, about 2 ms a step in numpy |
+| Unseen generated tracks (520, jittered, 3 repeats) | 466 clean (run13 504) |
+| Hard tracks (40) / dead ends (160) / divider ends (100) | 22 / 113 / 83 clean (run13 38 / 88 / 42) |
+| AutoDRIVE, every competition track, 3 runs of 10 laps each | 30 of 30 clean on all 7; best laps ICRA 2026 12.61 s, IROS 2026 10.80 s, practice 7.45 s, ICRA 2025 13.95 s, CDC-TF 2025 10.45 s, IROS 2024 10.95 s, CDC 2024 11.35 s |
+
+Clean on the two tracks run13 fails (CDC-TF 2025, IROS 2024), but 9 to 22 % slower than run13 where both finish.
+The deploy node and `../../autodrive/rl/gym_policy.py` run it.
+
+## rl_policy_run13_s1_ema.npz (file removed 2026-12-31)
+
+The policy before run17. Trained for 50M steps on the [track bank](../track_bank/README.md) with dead ends on 120 of the 300
 layouts, time penalty 1.0 and crash penalty 300, seed 1, averaged weights. No real track in training
 ([../train/notes/run13.md](../train/notes/run13.md)).
 
@@ -20,7 +62,7 @@ layouts, time penalty 1.0 and crash penalty 300, seed 1, averaged weights. No re
 About 4 % slower than `rl_policy_run11_s0_ema` where both finish; run11 hits the wall on ICRA 2026. ICRA 2025 and
 CDC-TF 2025 are held out for the final test and have not been run.
 
-## rl_policy_v2_s0_8M.npz
+## rl_policy_v2_s0_8M.npz (file removed 2026-12-31)
 
 End to end PPO in the gym ([../env/README.md](../env/README.md)). LiDAR, speed and the last action go in, steering and throttle come out. There is no pure pursuit underneath and no race line in the input. It is the first end to end policy that has finished clean laps in AutoDRIVE.
 
@@ -43,9 +85,9 @@ python3 rl_deploy_node_v2.py rl_policy_v2_s0_8M.npz --laps 3 --tag v2_s0_8M
 python3 rl_deploy_node_v2.py rl_policy_v2_s0_8M.npz --laps 10 --tag v2_s0_8M_10
 ```
 
-The node prints late steps at the end. If there are more than a handful, the result says more about the machine than the policy. To watch it in the gym first, run `python3 train/view_icra.py policies/rl_policy_v2_s0_8M.npz` from `rl-racer/gym`.
+The node prints late steps at the end. If there are more than a handful, the result says more about the machine than the policy. To watch a policy in the gym first, use `track_bank/view_tracks.py` (the old `train/view_icra.py` was removed 2026-12-31).
 
-## rl_policy_run11_s0_ema.npz and rl_policy_run7_L_50M.npz
+## rl_policy_run11_s0_ema.npz and rl_policy_run7_L_50M.npz (file removed 2026-12-31)
 
 The end to end policies before run13. Both trained for 50M steps on the [track bank](../track_bank/README.md), with no real track in training.
 
@@ -60,7 +102,7 @@ The end to end policies before run13. Both trained for 50M steps on the [track b
 
 What each run changed is in [../train/notes/](../train/notes/). run11 drove 30 of 30 clean laps on IROS 2026 (9.19 to 9.23 s) and the practice track (6.50 to 6.54 s) in AutoDRIVE on 2026-12-18 ([../train/notes/run11.md](../train/notes/run11.md)).
 
-## rl_policy_v2_margin_s1_27M.npz
+## rl_policy_v2_margin_s1_27M.npz (file removed 2026-12-31)
 
 The fastest policy on ICRA 2026, but it trained on that track. It continues `rl_policy_v2_refit_s0_12M` with two extra crash rules in training, no full throttle while turning hard and a 0.08 m wall margin around the car (see [../env/README.md](../env/README.md#power-rule-and-wall-margin-2026-11-02)).
 
@@ -80,18 +122,14 @@ The 10-lap test ran all three drivers in the same session without screen recordi
 
 Lap times are from the logged positions on the simulator clock (laps 2 to 9; the node's own times for laps 2 to 10 were 11.18 to 11.35 s). That is 0.26 s a lap (2.3 %) faster than P5 and 1.42 s (11.2 %) faster than pure pursuit. It takes a shorter line inside both long corners and slows more in the hairpins (down to 1 to 2 m/s) than P5, which follows the club line.
 
-![AutoDRIVE, 10 laps each: pure pursuit, P5 and this policy](../media/autodrive_pp_p5_e2e_10laps.png)
-
-Video, 3 clean laps with AutoDRIVE's sidebar and timing panel: [../media/autodrive_e2e_margin_3laps.mp4](../media/autodrive_e2e_margin_3laps.mp4).
-
 ```bash
 python3 tools/reset.py
-python3 rl_deploy_node_v2.py rl_policy_v2_margin_s1_27M.npz --laps 10 --tag margin_10
+python3 rl_deploy_node_v2.py rl_policy_v2_margin_s1_27M.npz --laps 10 --tag margin_10   # file: see the top of this page
 ```
 
 Keep AutoDRIVE in the background while it drives (another app in front) and check that the ICRA 2026 build is the one open; the practice build spawns in the same place but is a different track.
 
-## rl_policy_v2_refit_s0_12M.npz
+## rl_policy_v2_refit_s0_12M.npz (file removed 2026-12-31)
 
 The same end to end setup, continued from `rl_policy_v2_s0_8M` on the refit gym (envelope 0.82 instead of 0.95, twin refit to AutoDRIVE replays, see [../env/README.md](../env/README.md#refit-2026-11-01)). Replaced by `rl_policy_v2_margin_s1_27M`.
 
@@ -109,9 +147,6 @@ The same end to end setup, continued from `rl_policy_v2_s0_8M` on the refit gym 
 
 The old spin corner is clean now, but the clean share hardly moved. The touches moved to the start straight just after that corner, a different case (the car yaws right at 12 to 14 m/s² while the policy already steers left and brakes), not diagnosed yet. At the time P5 and pure pursuit x1.15 were the reliable drivers in AutoDRIVE (10/10 each). The touches turned out to be the policy riding 0 to 5 cm from the wall, fixed in `rl_policy_v2_margin_s1_27M` above.
 
-![Training from scratch to 20M: 0 to 8M on the old env, then both refit seeds from the 8M checkpoint](../media/e2e_training_curve.png)
-
-![Gym race on ICRA 2026, 5 laps: pure pursuit x1.15, P5 and this policy](../media/gym_race_pp_p5_e2e.png)
 
 The training curve is one history. From scratch to 8M it ran on RunPod on the env before the refit (reward climbs from 0 to about 2,500, with one collapse near 6M), the dashed line marks the switch to the refit env, and both seeds then hold at 2,000 to 3,000 while the ICRA 2026 lap falls from 11.25 to about 10.9 s.
 

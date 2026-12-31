@@ -1,7 +1,7 @@
 #!/bin/bash
 # One test run in headless AutoDRIVE: the driver's server first, then the simulator, closed after.
 #
-#   bash run_autodrive.sh rl ../policies/rl_policy_run13_s1_ema.npz icra_2025 3 10   # a gym policy
+#   bash run_autodrive.sh rl ../policies/rl_policy_run18_s0.npz icra_2025 3 10   # a gym policy
 #   bash run_autodrive.sh pp 1.0 icra_2025 3 10                                     # pure pursuit, x1.0 speed
 #
 # Args: DRIVER (rl|pp), MODEL or SCALE, TRACK (tracks_info.py), EPISODES, LAPS.
@@ -12,7 +12,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DRIVER=$1; ARG=$2; TRACK=$3; EP=${4:-3}; LAPS=${5:-10}
 PY=${PY:-python3}; PORT=${PORT:-4567}; OUT=${OUT:-$HERE/results}; mkdir -p "$OUT"
-BUILD=$(cd "$HERE" && "$PY" -c "from tracks_info import TRACKS, BUILDS; import os; print(os.path.join(BUILDS, TRACKS['$TRACK'][0]))")
+BUILD=$(cd "$HERE" && "$PY" -c "from tracks_info import TRACKS, BUILDS; import os; print(os.path.join(BUILDS, TRACKS['$TRACK']))")
 SIM="$BUILD/autodrive_simulator/AutoDRIVE Simulator.app/Contents/MacOS/AutoDRIVE Simulator"
 [ -x "$SIM" ] || { echo "no simulator at $SIM (chmod +x it after unzipping)"; exit 1; }
 if [ "$DRIVER" = rl ]; then

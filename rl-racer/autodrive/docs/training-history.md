@@ -1,3 +1,5 @@
+> The training code this page describes (PPO directly in AutoDRIVE) was removed on 2026-12-31; it is on `main` up to commit 4329338. Training now happens in `../../gym/`.
+
 # Training history
 
 Each run's name is its start time in UTC: `ppo_YYYYMMDD_HHMMSS`. Continuing from a saved model

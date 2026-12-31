@@ -55,7 +55,8 @@ def preprocess_scan(ranges):
     mr = float(P['max_range'])
     scan = np.clip(np.nan_to_num(scan, nan=mr, posinf=mr, neginf=0.0), 0.0, mr)
     parts = np.array_split(scan, int(P['lidar_bins']))
-    bins = [np.array([c.mean() for c in parts], dtype=np.float32) / mr]
+    counts = np.array([len(c) for c in parts])      # summed in float64 as ../env/contract.py does, so values match
+    bins = [(np.add.reduceat(scan.astype(np.float64), np.r_[0, np.cumsum(counts)[:-1]]) / counts / mr).astype(np.float32)]
     if POOL == 'meanmin':
         bins.append(np.array([c.min() for c in parts], dtype=np.float32) / mr)
     return np.concatenate(bins)
@@ -86,8 +87,21 @@ class ScanMemory:
         return np.concatenate(out).astype(np.float32)
 
 
+CONVS = [(P[f'c{i + 1}w'], P[f'c{i + 1}b'], int(st)) for i, st in enumerate(np.ravel(P.get('conv_strides', ())))]
+
+
 def actor(obs):
-    h = np.tanh(P['w1'] @ obs + P['b1'])
+    """Copy of actor_numpy in ../env/contract.py; ../env/test_v2.py compares the two. run17 on (keys c1w...): the
+    scan part of obs goes through 1D convolutions (kernel 5, padding 2, ReLU) before joining obs in front of w1."""
+    x = obs
+    if CONVS:
+        h = obs[:int(P['scan_channels']) * int(P['scan_bins'])].reshape(int(P['scan_channels']), -1)
+        for cw, cb, st in CONVS:
+            k = cw.shape[2]
+            win = np.lib.stride_tricks.sliding_window_view(np.pad(h, ((0, 0), (k // 2, k // 2))), k, axis=1)[:, ::st]
+            h = np.maximum(np.einsum('ock,clk->ol', cw, win) + cb[:, None], 0.0)
+        x = np.concatenate([h.ravel(), obs])
+    h = np.tanh(P['w1'] @ x + P['b1'])
     h = np.tanh(P['w2'] @ h + P['b2'])
     return np.clip(P['w3'] @ h + P['b3'], -1.0, 1.0)
 
