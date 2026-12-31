@@ -27,7 +27,8 @@ Warp's CPU device, on an M3 Pro. **Nothing has run on CUDA yet**, so there are n
   `sim.time_table()` holds that sum. Every comparison the CPU makes against its clock (a command arrives once
   `t >= t_sent + delay`, a segment runs while `t < t_end - 1e-9`, the empirical slide trigger, the slide-time sums
   against `SLIDE_TIME`) is made with the same float64 numbers outside the kernel, turned into whole sub-step counts.
-  The kernels only compare integers. In every test the sub-step count matched the CPU on every car and step.
+  The kernels only compare integers. In the Stage 1 rollouts the sub-step count matched the CPU's on every rollout
+  and step; in the env test, lap times match to the millisecond.
 - **The pose uses compensated (Kahan) summation.** float32 loses part of a 0.25 ms increment against a coordinate of
   tens of metres or a heading of many radians. Kahan summation keeps it, at 3 extra floats per car.
 - **float32 did not break the slide model.** The stiff tyres integrate fine in float32; slides start on the same
@@ -174,6 +175,10 @@ the plan asks for. The Metal prototype ran physics + LiDAR at 0.3M car-steps/s w
   distribution, finite sample.
 - Episode bookkeeping on resets does one host sync per step (`done.any()`), and parameter sampling is in torch on the
   device. Neither has been profiled on a GPU.
+- Memory, estimated not measured: the full bank (1,200 training entries, grids of about 500 x 600 cells) packs to
+  about 1.8 GB on the device (float32 distance field + wall mask), plus about 2.9 GB for the float64 distance field
+  if `lidar64=True`. Loading 1,200 tracks with their teachers takes CPU time once per run (teacher lines are cached
+  on disk by `track_bank/precompute.py`).
 
 ## Next steps
 
