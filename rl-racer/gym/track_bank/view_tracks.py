@@ -1,7 +1,7 @@
 """Watch a policy drive several concave entries at once, live, in a grid (OpenCV window), under the same conditions
 as ../train/evaluate_bank.py (nominal physics, twin model, fixed start, seed 7), so crashes there replay here.
 
-  python3 track_bank/view_tracks.py policies/rl_policy_run11_s0_ema.npz concave_0073_r concave_0128_m concave_0062
+  python3 track_bank/view_tracks.py policies/rl_policy_run18_s0.npz concave_0073_r concave_0128_m concave_0062
   python3 track_bank/view_tracks.py POLICY.npz NAMES... --speed 0.5 --video out.mp4      # half speed, also record it
 
 Entry names are as ../train/evaluate_bank.py prints them: concave_NNNN or hairpin_NNNN, plus _m (mirrored) and/or

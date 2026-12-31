@@ -1,10 +1,8 @@
 # Personal settings (simulator paths)
 launch.local.bash
 
-# Training output. Only the latest model is committed (models/ppo_20261215_183014); add others with git add -f.
-models/**
-!models/ppo_20261215_183014
-!models/ppo_20261215_183014/final.zip
+# Training output of the old in-AutoDRIVE training (removed 2026-12-31)
+models/
 runs/
 logs/
 archive/

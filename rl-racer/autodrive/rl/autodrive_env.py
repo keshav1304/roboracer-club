@@ -1,6 +1,6 @@
 """Gymnasium environment on the real AutoDRIVE Simulator, for stable-baselines3.
 
-Same action and observation layout as the gym environment (reference/race_env_gym.py). The reward
+Same action and observation layout as the gym environment (reference/race_env_gym.py, removed 2026-12-31; on main up to 4329338). The reward
 weights differ (see REWARD_PRESETS), and since 2026-12-04 the throttle covers the simulator's whole
 range, -1..+1, where the gym caps it at 0..0.32 (see MIN_THROTTLE).
 

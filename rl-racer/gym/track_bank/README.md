@@ -47,7 +47,7 @@ TEACHER_TURN_CAP=0.75 python track_bank/precompute.py --dead-ends 0.4 --bays 0.2
 python track_bank/switchback_tracks.py --preview 24
 python track_bank/precompute.py --dead-ends 0.4     # the same plus the tracks with dead ends
 python track_bank/hairpin_tracks.py --preview 24
-python track_bank/view_tracks.py policies/rl_policy_run11_s0_ema.npz hairpin_styled_0123 concave_0062   # watch it drive
+python track_bank/view_tracks.py policies/rl_policy_run18_s0.npz hairpin_styled_0123 concave_0062   # watch it drive
 ```
 
 Tracks are built from fixed seeds, so every machine gets the same ones. They are not committed. If you change a generator, delete its `*_cache/` folder here and `../env/tracks/generated/teacher/`.

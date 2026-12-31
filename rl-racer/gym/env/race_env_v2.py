@@ -71,7 +71,7 @@ def load_track(entry):
 
 
 def preload(entries):
-    """Load tracks once for several trainings: processes forked after this share them in memory (train_many.py).
+    """Load tracks once for several trainings: processes forked after this share them in memory.
     Within a process, no two environments may have an entry in common, as a track's teacher has state."""
     for e in entries:
         TRACKS[tuple(e)] = load_track(tuple(e))

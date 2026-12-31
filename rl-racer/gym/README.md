@@ -29,12 +29,13 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 |---|---|---|
 | [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
-| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher, the gates a policy must pass, export. `train_bank.sh` runs the current recipe, `compare.sh` compares five versions of it, `notes/` says what each run changed and why |
+| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher (`train.py`), scoring on the validation bank (`evaluate_bank.py`), export (`export_policy.py`). `notes/` says what each run changed and why; `notes/run18.md` has the current recipe's command |
 | [benchmark/](benchmark/) | | the test on every AutoDRIVE competition track (2024 to 2026): runs a policy or pure pursuit on a race line headless in AutoDRIVE, with the track maps in AutoDRIVE's coordinates built from the tracks' 3D models |
 | [policies/](policies/) | | trained policies and their results. `rl_policy_run18_s0` is the one to use: 26 of 27 clean attempts on every competition track we can run in AutoDRIVE, none of them seen in training |
 | [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
-| [runpod/](runpod/) | | Dockerfile and launch scripts for training on RunPod CPU pods |
-| [media/](media/) | | AutoDRIVE replays, gym races and track previews |
+| [media/](media/) | | track previews |
+
+Removed on 2026-12-31 as no longer used (all on `main` up to commit 4329338): the old policy files except run18 (how each was trained is in [policies/README.md](policies/README.md)), the multi-run scripts `train_bank.sh`, `train_many.py`, `compare.sh`, `compare_versions.py`, the old checks `evaluate.py`, `margin_gate.py`, `view_icra.py`, and the RunPod CPU scripts (RunPod CPU pods trained 3-6x slower than an M3 Pro on 2026-12-31).
 
 The residual policy P5 (pure pursuit steering, RL correcting the throttle), the first env it trained on and its deploy node were removed on 2026-12-18. They are on `main` up to commit c49e889, under `rl-racer/gym/env`, `train` and `deploy`; those `env/` and `train/` are the old folders, not the ones here.
 
@@ -43,7 +44,7 @@ The residual policy P5 (pure pursuit steering, RL correcting the throttle), the 
 ```bash
 git clone -b dev-humble https://github.com/f1tenth/f1tenth_gym
 (cd f1tenth_gym && git checkout bdaec14 && pip install --no-deps -e .)
-pip install -r rl-racer/gym/runpod/requirements-v2.txt
+pip install -r rl-racer/gym/requirements.txt
 cd rl-racer/gym/env && python test_v2.py              # should end with "all checks passed"
 ```
 
@@ -53,7 +54,7 @@ The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the t
 
 ```bash
 cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
-cd .. && bash train/train_bank.sh                     # the current recipe: 3 seeds of 50M steps, then scoring
+cd ..                                                # train: the run18 command in train/notes/run18.md
 python train/evaluate_bank.py policies/rl_policy_run18_s0.npz --groups val,hard,val_concave_divv,val_hairpin_divv
 ```
 

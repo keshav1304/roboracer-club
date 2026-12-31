@@ -39,7 +39,7 @@ The recipe, in order (env/README.md explains why each part is there):
 3. PPO, gamma 0.995 (10 s of look-ahead, so a wide corner entry that pays off on the next straight counts),
    with the shaping toward the teacher's line turned down from --shaping to 0 over the first 30 %.
 4. Every --eval-every steps: ICRA (never trained on) on both physics models from the spawn. Best-by-ICRA and
-   periodic checkpoints are saved; pick the final one with train/evaluate.py, not by reward.
+   periodic checkpoints are saved; pick by train/evaluate_bank.py, not by reward.
 """
 from __future__ import annotations
 

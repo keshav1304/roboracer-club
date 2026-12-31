@@ -4,7 +4,7 @@
   python3 probe/oversteer_probe.py --modes full full_brake --repeats 3
   python3 probe/oversteer_probe.py --analyze probe_oversteer_*.npz  (numpy only, any machine)
 
-Why: rl_policy_v2_s0_8M spun three times in the right-hander before the start straight (club line s 34 to 40).
+Why (rl_policy_v2_s0_8M was removed 2026-12-31; on main up to 4329338): rl_policy_v2_s0_8M spun three times in the right-hander before the start straight (club line s 34 to 40).
 Each time it entered at 5.5 to 6.3 m/s on full throttle, the car rotated faster than its steering asked for,
 the policy lifted to throttle 0 (which brakes all four wheels) and the car went round. The gym's twin has rear
 grip x1.25, fitted on logs where only the front ever slid, so in the gym the rear almost never lets go.

@@ -1,7 +1,7 @@
 """Deterministic evaluation of checkpoints on tracks they never trained on, and picking the best seed.
 
   python train/evaluate_bank.py train/runs/X/final.zip train/runs/Y/final.zip            # 200 validation entries
-  python train/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard             # an exported policy
+  python train/evaluate_bank.py policies/rl_policy_run18_s0.npz --groups val,hard             # an exported policy
   python train/evaluate_bank.py ... --groups val,hard,icra --out results.json
   python train/evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
 

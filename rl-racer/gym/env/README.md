@@ -9,7 +9,7 @@ python validate_v2.py      # the full table below, ~1 min
 python calibrate.py        # open-loop manoeuvres for both vehicle models
 ```
 
-Training is in `../train/`, deployment in `../deploy/rl_deploy_node_v2.py`, RunPod in `../runpod/`.
+Training is in `../train/`, deployment in `../deploy/rl_deploy_node_v2.py`.
 
 ## Why a new env
 
@@ -90,7 +90,7 @@ The refit policy was clean on only about 57 % of AutoDRIVE laps (16 of 28). Two 
 | + power rule (19M) | 6 / 12 (50 %) | 9 | mean 12.38 s |
 | + power rule + 0.08 m margin (27M) | **31 / 31** | **0** | mean 11.24 s |
 
-`../train/margin_gate.py CKPT.zip` runs a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA 2026). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
+`margin_gate.py` (removed 2026-12-31; on `main` up to 4329338) ran a checkpoint with both rules on (2 nominal and 10 randomised episodes on ICRA 2026). The policy is `../policies/rl_policy_v2_margin_s1_27M.npz`.
 
 ### What the gym still gets wrong (2026-11-02)
 
