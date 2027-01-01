@@ -36,13 +36,13 @@ def deploy_node(policy):
 
 
 def check_deploy_actor():
-    """The deploy node's actor gives the same actions as contract.actor_numpy, for run18's conv policy (the plain MLP
+    """The deploy node's actor gives the same actions as contract.actor_numpy, for the conv policies run21b and run18 (the plain MLP
     policies were removed 2026-12-31; on main up to 4329338)."""
     tree = ast.parse(open(os.path.join(HERE, '..', 'deploy', 'rl_deploy_node_v2.py')).read())
     keep = [n for n in tree.body if getattr(n, 'name', '') == 'actor'
             or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'CONVS')]
     rng, names = np.random.default_rng(0), []
-    for name in ('rl_policy_run18_s0.npz',):
+    for name in ('rl_policy_run21b_ema.npz', 'rl_policy_run18_s0.npz'):
         path = os.path.join(HERE, '..', 'policies', name)
         if not os.path.exists(path):
             continue

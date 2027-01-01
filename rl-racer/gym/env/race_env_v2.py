@@ -100,6 +100,11 @@ class RaceEnvV2(gym.Env):
         self.memory = C.ScanMemory(memory)                   # past scans in the observation, e.g. C.MEMORY_OFFSETS
         self.randomize, self.random_start, self.empirical_share = randomize, random_start, empirical_share
         self.slide_is_crash, self.use_envelope, self.grip_shield = slide_is_crash, use_envelope, grip_shield
+        # 2026-12-31: SPEED_RULE_TRAIN='{...}' (JSON) applies contract.SpeedRule to every action inside the env, so a
+        # policy can be trained with the straight-line speed rule as part of the car (off when unset).
+        _sr = os.environ.get('SPEED_RULE_TRAIN')
+        self.speed_rule = C.SpeedRule(scan_pool, **__import__('json').loads(_sr)) if _sr else None
+        self._last_obs = None
         self.max_steps, self.max_laps, self.gamma, self.timing = max_steps, max_laps, gamma, timing
         self.fixed_model = model
         # focus_share of episodes run on focus_track as raced (not mirrored or reversed), the rest on the bank
@@ -259,6 +264,7 @@ class RaceEnvV2(gym.Env):
         self.prev_phi = self._phi(self.prev_i, self._ey(x, y))
         self.memory.reset()
         obs = self._observe(x, y, yaw, v0, 0.0)
+        self._last_obs = obs
         return obs, self._info_base()
 
     # ---- helpers --------------------------------------------------------------------------------
@@ -388,6 +394,8 @@ class RaceEnvV2(gym.Env):
     # ---- step -------------------------------------------------------------------------------------
     def step(self, action):
         action = np.clip(np.asarray(action, np.float32).reshape(2), -1.0, 1.0)
+        if self.speed_rule is not None and self._last_obs is not None:
+            action = self.speed_rule(self._last_obs, action)
         steer_cmd, thr_cmd = C.action_to_commands(action, self.v_obs, self.use_envelope)
         return self._advance(steer_cmd, thr_cmd, float(action[1]))
 
@@ -488,6 +496,7 @@ class RaceEnvV2(gym.Env):
             info['near_dead'] = bool(self._near_dead(self.track)[i])
         if self.trap_labels and not (terminated or truncated):
             info['trap_dirs'] = trap_directions(self.track, *self._scan_at)
+        self._last_obs = obs
         return obs, reward, terminated, truncated, info
 
 

@@ -9,7 +9,14 @@ import contract as C  # noqa: E402
 
 
 def load_policy(path):
-    """(act, spec): act(obs) -> action, and make_env(**spec) gives the observation act expects."""
+    """(act, spec): act(obs) -> action, and make_env(**spec) gives the observation act expects. With SPEED_RULE set
+    (contract.speed_rule_from_env), act applies the straight-line speed rule to the policy's action."""
+    act, spec = _load_policy(path)
+    rule = C.speed_rule_from_env(spec['scan_pool'])
+    return (act, spec) if rule is None else ((lambda o: rule(o, act(o))), spec)
+
+
+def _load_policy(path):
     if path.endswith('.npz'):
         p = dict(np.load(path))
         act = C.actor_numpy(p)

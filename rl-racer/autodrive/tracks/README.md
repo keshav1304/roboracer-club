@@ -89,5 +89,5 @@ progress is the forward distance. (The old training launcher, removed 2026-12-31
 The 2024 and 2025 builds send `V1 Speed` instead of `V1 Linear Velocity`, and the 2025 builds read
 `Reset` instead of `V1 Reset`. [rl/sim_bridge.py](../rl/sim_bridge.py) handles both.
 
-**Testing on one track:** `bash ../../gym/benchmark/run_autodrive.sh rl ../policies/rl_policy_run18_s0.npz TRACK 3 10`
+**Testing on one track:** `SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' bash ../../gym/benchmark/run_autodrive.sh rl ../policies/rl_policy_run21b_ema.npz TRACK 3 10` (the current policy with its speed rule)
 from `gym/benchmark/` (see its README).

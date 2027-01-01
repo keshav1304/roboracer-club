@@ -2,16 +2,36 @@
 
 End to end policies trained in the gym (LiDAR in, steering and throttle out), as numpy files that `../deploy/rl_deploy_node_v2.py` runs and `../train/evaluate_bank.py` scores. Each section says how the policy was trained and how it did. Comparisons with P5, the residual policy we removed on 2026-12-18, are kept as they were measured.
 
-**Only `rl_policy_run18_s0.npz` is kept here** (2026-12-31). The other policy files below were removed; each section keeps how it was trained, and `train/notes/` has every run's settings, so any of them can be retrained. To get a file back:
+**Only `rl_policy_run21b_ema.npz` (the one to use) and `rl_policy_run18_s0.npz` (the one it was fine-tuned from) are kept here** (2026-12-31). The other policy files below were removed; each section keeps how it was trained, and `train/notes/` has every run's settings, so any of them can be retrained. To get a file back:
 
 ```bash
 git show 4329338:rl-racer/gym/policies/rl_policy_run13_s1_ema.npz > rl_policy_run13_s1_ema.npz   # run7, run11, run13, v2_*
 git show 3771b9b:rl-racer/gym/policies/rl_policy_run17_s0.npz > rl_policy_run17_s0.npz        # run17
 ```
 
+## rl_policy_run21b_ema.npz
+
+The policy to use (2026-12-31), **driven with the straight-line speed rule**
+(`SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}'`). It is run18 fine-tuned 6M more steps at a
+low fixed learning rate (3e-5, seed 3), weight average at the end. The fine-tune gives the reliability: it drives the
+CDC-TF 2025 divider tip clean, where run18 crashes about 1 in 4. The rule gives the speed: it adds throttle on clear
+straights only. Method, command, rule and why the fine-tune helped: [../train/notes/run21b.md](../train/notes/run21b.md).
+
+| | |
+|---|---|
+| Observation and network | as run18 |
+| AutoDRIVE, every competition track, 3 runs of 10 laps each, plus 6 fresh sessions | **0 of 27 failed**; best laps ICRA 2026 12.40 s, IROS 2026 10.50 s, practice 7.20 s, ICRA 2025 12.75 s, CDC-TF 2025 10.05 s, IROS 2024 10.45 s, CDC 2024 11.30 s; mean best 10.66 s (run18 10.99 s, 2.9 % faster) |
+| Practice, 5 runs of 10 laps | 5 of 5 clean, mean lap 7.34 s |
+| Gym, jittered, 3 repeats (with the rule) | total 982.0 (run18 985.3): validation 508.0, hard 34.0, dead ends 136.7, divider ends 93.0; laps 0.977 x run18 |
+| Without the rule | AutoDRIVE about 1 % slower than run18, still clean (run21d, the same kind of fine-tune: 0 of 27, mean best 11.08 s); gym total 992.3, laps 1.015 |
+
+The deploy node (`../deploy/rl_deploy_node_v2.py`) runs the policy but does not apply the rule yet, so there it drives
+at run21b's own pace. `../../autodrive/rl/gym_policy.py` and `../train/policy.py` apply the rule when `SPEED_RULE`
+is set.
+
 ## rl_policy_run18_s0.npz
 
-The policy to use. run17's recipe, same seed, with the exploration std kept at or above 0.11 during training
+The policy before run21b, and the starting point of its fine-tune. run17's recipe, same seed, with the exploration std kept at or above 0.11 during training
 (`--std-floor 0.11`): run17's had collapsed to 0.029, which cost it reliability on ordinary tight roads. 30M steps,
 final weights. No real track in training ([../train/notes/run18.md](../train/notes/run18.md)).
 

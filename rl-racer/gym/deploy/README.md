@@ -37,8 +37,9 @@ source /opt/ros/humble/setup.bash && cd /rl
 
 ```bash
 python3 tools/status.py                       # should print pos=(0.80,3.16) ... at the spawn
-cp ../policies/rl_policy_run18_s0.npz .   # (on the host) the policy file has to be in this folder
-python3 rl_deploy_node_v2.py rl_policy_run18_s0.npz --laps 3 --tag run18
+cp ../policies/rl_policy_run21b_ema.npz .   # (on the host) the policy file has to be in this folder
+python3 rl_deploy_node_v2.py rl_policy_run21b_ema.npz --laps 3 --tag run21b
+# this node does not apply the speed rule yet (SPEED_RULE, train/notes/run21b.md), so run21b drives at its own pace here
 python3 tools/reset.py
 ```
 
