@@ -92,19 +92,10 @@ Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
 
 ## To do
 
-- **Run the simulator on the GPU (Apple MPS or NVIDIA CUDA), so thousands of cars train in parallel.** Today every car
-  is stepped one at a time on a CPU core: a 50M-step run takes about 2.5 h on an M3 Pro at about 5,900 steps/s.
-  A prototype on 2026-12-18 ported the twin physics (all 200 sub-steps of a control step in one GPU thread per car),
-  the LiDAR (one GPU thread per beam) and the 216 bins to two hand-written Metal kernels. On the M3 Pro's GPU it ran
-  0.3M (1,024 cars) to 2.1M (65,536 cars) car-steps/s, matching the CPU physics to 0.15 mm over 2 s and the LiDAR bins
-  to a median of 0 cm. Plain PyTorch ops were no faster than the CPU (one GPU launch per operation, 200 sub-steps),
-  and `torch.compile` failed on MPS, so the kernels have to be written by hand (Metal for the Mac, CUDA or
-  NVIDIA Warp for a cloud GPU). Still to do:
-  - the rest of the env on the GPU: the empirical model (30 % of episodes), randomised physics, command delays and late
-    steps, progress along the centre line, rewards and crashes, episode resets with random and corner starts, the
-    teacher's line, and loading the whole track bank into GPU memory;
-  - PPO on the GPU with its own rollout loop (the learner then sets the pace: about 1.0-1.45M samples/s per epoch on
-    MPS for our network, so roughly 10-15x faster training overall on the Mac);
-  - retuning PPO for thousands of envs (shorter rollouts per env, bigger batches), then checking the result matches
-    run11's recipe on the CPU.
+- **GPU training: done (2027-01-01), next steps.** The gym runs batched on the GPU (`env/gpu/`: Metal on a Mac, NVIDIA
+  Warp on CUDA) and `train/train_gpu.py` trains run18's recipe on it: on the M3 Pro 30M steps in 107 min (run18 on the
+  CPU trainer: 273 min), and the result, run25_gpu, scores 1011.3 clean per repeat in the gym against run18's 985.3
+  (final weights; paired p 3e-5), laps 1.009 x run18's ([env/gpu/README.md](env/gpu/README.md), Stage 3). Still to
+  do: run25_gpu in AutoDRIVE; a fine-tune on the GPU; a second seed; a faster PPO update on `mps` (it is three
+  quarters of the time); the trainer on CUDA (not run yet).
 

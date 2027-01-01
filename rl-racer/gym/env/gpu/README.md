@@ -25,8 +25,10 @@ Update (2027-01-01, afternoon): two GPUs have now run it.
 Update (2027-01-01, evening): **Stage 3, PPO on the GPU** (`train/train_gpu.py`, one entry point for every machine:
 the Metal env on a Mac, the Warp env on an NVIDIA GPU, else the CPU gym's `train.py`). Pass marks (a) unit checks
 against SB3 and the existing tools and (b) a 5M run18-recipe run whose learning curve tracks run18's: **both pass**;
-it trains at about 6,000 steps/s on the M3 Pro (run18's CPU trainer: about 1,450-1,600). (c) the full 30M run
-(`run25_gpu`) and its gym score: see [Stage 3](#stage-3-ppo-on-the-gpu-traintrain_gpupy-2027-01-01).
+it trains at about 5,500-6,000 steps/s on the M3 Pro (run18's CPU trainer: about 1,450-1,600). (c) the full 30M
+run18-recipe run on `mps` (`run25_gpu`, 107 min in all against run18's 273): its final weights score **1011.3**
+clean per repeat in the gym against run18's 985.3 (+26.0, McNemar p 3e-5), laps 1.009 x run18's; its weight average
+983.7 (a tie, p 0.84). See [Stage 3](#stage-3-ppo-on-the-gpu-traintrain_gpupy-2027-01-01).
 
 ## What is here
 
@@ -564,14 +566,37 @@ car-steps/s), PPO update 3.0 s (60 minibatches of 4,096, about 50 ms each), imit
 bank and draw its start pools, then behaviour cloning 12 min (17 s of driving, 11.7 min of its 30 epochs, batch 512).
 Memory: 1.7 GB resident for the trainer process on this 18 GB Mac.
 
-### Pass mark (c): run25_gpu, run18's recipe for 30M on `mps`
+### Pass mark (c): run25_gpu, run18's recipe for 30M on `mps` (2027-01-01 17:59-19:52)
 
-Running (started 17:59). Results below when scored.
+`--recipe run18`, seed 0, nothing else running. 16 min of setup and behaviour cloning, then 30M steps in 90.9 min
+(5,500 steps/s over the run, 5,500-6,200 as it went): 107 min in all, against run18's 273 min on the CPU trainer. Its
+first 5M are the b run's to the last digit (the same ICRA evaluations and logs: on `mps` a seeded run repeats). The
+curve stays with run18's to 30M (`compare_curve.py --upto 30100000 --bin 2500000`: every bin within the mark;
+`train/runs/analysis/gpu_gym/stage3/c_curve.txt`): ep_rew_mean 99.5 / 103.0 (run18 / GPU) at 27.5-30M, ep_len_mean
+138.1 / 138.6, std 0.114 / 0.112. ICRA at 30M: both models 3 laps, flying 12.70 / 12.65 s (run18 at 30M: twin crashed
+after 2 laps, empirical 12.80 s).
+
+Gym score, `train/runs/analysis/speed_floor/sweep.py run <name> off --jitter 3 --procs 11` (evaluate_bank.py's
+drives, repeat j the same drive as run18's rows), paired with `noise/paired.py` (exact McNemar on the runs clean in
+one and not the other; gym noise sd of a difference about 5, so |diff| < 10 is a tie):
+
+| | validation (520) | hard (40) | dead ends, seeable (160) | divider ends, seeable (100) | total (1,080) | laps vs run18 | vs run18 | p |
+|---|---|---|---|---|---|---|---|---|
+| run18 (`run18_s0/final.zip`, CPU trainer) | 507.7 | 32.0 | 134.0 | 94.0 | 985.3 | 1 | | |
+| **run25_gpu final** | **509.7** | **34.0** | **147.3** | **94.3** | **1011.3** | 1.009 | **+26.0** (210 vs 132 runs) | **3e-5** |
+| run25_gpu ema_final | 499.7 | 34.0 | 137.0 | 93.7 | 983.7 | 1.024 | -1.7 (202 vs 207) | 0.84 |
+
+Crashes of final: 143 slides, 63 walls (of 3,240 drives); ema_final 214 / 75. For scale (rule off): run21b 992.3
+(final vs it +19.0, p 0.002), run24b's weight average 1008.0 (+3.3, p 0.60). **Pass:** the GPU-trained run18 recipe is
+at least as good as run18 in the gym: its final weights better beyond noise, its average a tie. Said plainly: this
+compares two policies, one training seed each; how much of the +26 is the recipe on the GPU rather than this seed is
+not known (run18's own weight average was behind its final weights too, 957). Laps are 0.9 % slower than run18's
+(final) and 2.4 % (average); neither was tested in AutoDRIVE.
 
 ## Next steps
 
-1. If run25_gpu holds up against run18 in the gym: make `train_gpu.py` the trainer of record; a run24b-style fine-tune
-   on the GPU (`--recipe finetune --resume ...`).
+1. run25_gpu final in AutoDRIVE (the judge), and a run24b-style fine-tune on the GPU (`--recipe finetune --resume
+   ...`), from run18 or from run25_gpu. A second GPU seed would say how much of run25_gpu's +26 is the seed.
 2. Faster on `mps`: the PPO update is 74 % of an update's time (about 50 ms per 4,096 minibatch for the conv encoder);
    behaviour cloning is 12 minutes of small (512) minibatches.
 3. On the next CUDA run, re-run `test_env.py` (the teacher near-tie fix) and the trainer's `test_trainer.py --smoke cuda:0`.
