@@ -1,7 +1,7 @@
 {
  "device": "cpu",
  "device_name": "arm",
- "when": "2026-12-31 14:29",
+ "when": "2027-01-01 13:00",
  "n_tracks": 20,
  "n_rollouts": 600,
  "kahan": true,
@@ -58,10 +58,10 @@
    "over_1cm": 7.003679850121252e-05
   },
   "mean_bins": {
-   "median": 0.0,
+   "median": 7.450580596923828e-06,
    "p95": 2.9802322387695312e-05,
-   "p99": 8.940696716308594e-05,
-   "max": 24.335145950317383,
+   "p99": 5.9604644775390625e-05,
+   "max": 24.33526611328125,
    "over_1cm": 4.868169957549558e-05
   },
   "min_bins": {
@@ -96,11 +96,11 @@
    "over_1cm": 0.0
   },
   "e2e_mean_bins": {
-   "median": 0.0,
-   "p95": 3.725290298461914e-05,
-   "p99": 0.00011920928955078125,
+   "median": 7.450580596923828e-06,
+   "p95": 2.9802322387695312e-05,
+   "p99": 8.940696716308594e-05,
    "max": 58.517635345458984,
-   "over_1cm": 0.00012413833391751374
+   "over_1cm": 0.00012170424893873895
   },
   "e2e_min_bins": {
    "median": 0.0,
@@ -122,43 +122,43 @@
  },
  "bench_gpu": {
   "1": {
-   "phys_full": 6083.480500381252,
-   "phys_kernel": 27747.1095143078,
-   "lidar_kernel": 6132.633469089941,
-   "both_kernel": 5022.554408436147,
-   "lidar64_kernel": 6117.977674300977
+   "phys_full": 6287.792385184157,
+   "phys_kernel": 30056.733582087356,
+   "lidar_kernel": 5005.526852529721,
+   "both_kernel": 4290.9323352104975,
+   "lidar64_kernel": 5010.077646044803
   },
   "64": {
-   "phys_full": 80847.02544291745,
-   "phys_kernel": 100823.16700550029,
-   "lidar_kernel": 8095.9320510975895,
-   "both_kernel": 7494.163248897616,
-   "lidar64_kernel": 7930.174196651536
+   "phys_full": 83196.03280156228,
+   "phys_kernel": 104474.24844413566,
+   "lidar_kernel": 8166.732944974049,
+   "both_kernel": 7574.625825770871,
+   "lidar64_kernel": 7378.411355631614
   },
   "1024": {
-   "phys_full": 98115.85272668535,
-   "phys_kernel": 107780.39743994958,
-   "lidar_kernel": 7847.984635706294,
-   "both_kernel": 7315.322483588806,
-   "lidar64_kernel": 6991.552528348623
+   "phys_full": 100107.57849911797,
+   "phys_kernel": 106561.81649917587,
+   "lidar_kernel": 7665.644878427308,
+   "both_kernel": 7151.214191677576,
+   "lidar64_kernel": 7270.737244106358
   },
   "4096": {
-   "phys_full": 95639.6514616603,
-   "phys_kernel": 103062.52014780174,
-   "lidar_kernel": 7589.674982510108,
-   "both_kernel": 7069.096368843182,
-   "lidar64_kernel": 6626.841933101784
+   "phys_full": 101276.03627076268,
+   "phys_kernel": 106713.31900821254,
+   "lidar_kernel": 7555.380375092477,
+   "both_kernel": 7055.822990433274,
+   "lidar64_kernel": 7748.647752421901
   }
  },
  "bench_cpu": {
-  "phys": 29939.885854842607,
-  "lidar": 1524.105878939424,
-  "both": 1450.2786687789383,
+  "phys": 33596.02096834592,
+  "lidar": 7374.510942972371,
+  "both": 6047.132236595469,
   "n": 64
  },
  "marks": {
   "twin position after 1 s, p95 <= 1 mm": "PASS (p95 0.0043 mm, max 0.0095 mm)",
-  "LiDAR bins median <= 1 cm": "PASS (mean bins 0.00000 cm, min bins 0.00000 cm)",
+  "LiDAR bins median <= 1 cm": "PASS (mean bins 0.00001 cm, min bins 0.00000 cm)",
   "same crash flags on >= 99 % of 2 s rollouts": "PASS (100.00 %)",
   ">= 20x the CPU car-steps/s": "needs a GPU (not measured here)"
  }

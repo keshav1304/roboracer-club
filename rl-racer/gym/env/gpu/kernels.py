@@ -592,3 +592,47 @@ def lidar_scan64(pose: wp.array2d(dtype=wp.float64), car_track: wp.array(dtype=w
         total = wp.float64(0.0)
     ranges[car, b] = float(total)
     iters[car, b] = n
+
+
+# ---- trap labels (run17) ---------------------------------------------------------------------------
+@wp.kernel
+def trap_dirs(pose: wp.array2d(dtype=wp.float64), car_track: wp.array(dtype=wp.int32),
+              ranges: wp.array2d(dtype=float), trap: wp.array(dtype=wp.uint8), g_off: wp.array(dtype=wp.int32),
+              g_h: wp.array(dtype=wp.int32), g_w: wp.array(dtype=wp.int32), g_ox: wp.array(dtype=wp.float64),
+              g_oy: wp.array(dtype=wp.float64), g_res: wp.array(dtype=wp.float64), has_trap: wp.array(dtype=wp.uint8),
+              bin_mid: wp.array(dtype=wp.int32), bin_ang: wp.array(dtype=wp.float64), rays: wp.array(dtype=wp.float64),
+              n_bins: int, out: wp.array2d(dtype=wp.uint8)):
+    """race_env_v2.trap_directions, one LiDAR bin per thread: 1 if the bin's middle beam, sampled every 0.05 m out to
+    (not including) its range, crosses a trap cell. pose = LiDAR x, y, yaw in float64, ranges = the scan before noise.
+    Cells as the CPU finds them: int() of (p - origin) / res (truncation, so -1 < v < 0 reads row or column 0)."""
+    tid = wp.tid()
+    car = tid // n_bins
+    j = tid - car * n_bins
+    tr = car_track[car]
+    hit = wp.uint8(0)
+    if has_trap[tr] != wp.uint8(0):
+        off = g_off[tr]
+        H = g_h[tr]
+        W = g_w[tr]
+        ox = g_ox[tr]
+        oy = g_oy[tr]
+        res = g_res[tr]
+        a = pose[car, 2] + bin_ang[j]
+        ca = wp.cos(a)
+        sa = wp.sin(a)
+        reach = wp.float64(ranges[car, bin_mid[j]])
+        lx = pose[car, 0]
+        ly = pose[car, 1]
+        for i in range(rays.shape[0]):
+            d = rays[i]
+            if d >= reach:
+                break
+            px = lx + ca * d
+            py = ly + sa * d
+            r = int((py - oy) / res)
+            c = int((px - ox) / res)
+            if r >= 0 and c >= 0 and r < H and c < W:
+                if trap[off + r * W + c] != wp.uint8(0):
+                    hit = wp.uint8(1)
+                    break
+    out[car, j] = hit

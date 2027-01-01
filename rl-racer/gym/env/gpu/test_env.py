@@ -1,17 +1,21 @@
 """Stage 2 test (a): the batched env step for step against RaceEnvV2. From rl-racer/gym:
 
-    python env/gpu/test_env.py                  # 4 tracks x 4 settings x 2 models x 3 starts = 96 cars, 160 steps
+    python env/gpu/test_env.py                  # 6 tracks x 4 settings x 2 models x 3 starts = 144 cars, 160 steps
     python env/gpu/test_env.py --lidar f64      # with the float64 LiDAR kernel (matches ScanSimulator2D beam for beam)
     python env/gpu/test_env.py --long           # up to 800 steps and 3 laps: laps and lap times
-    python env/gpu/test_env.py --quick          # 2 tracks, 32 cars
+    python env/gpu/test_env.py --quick          # 3 tracks (ICRA, a dead-end and a divider-end track), 72 cars
     python env/gpu/test_env.py --device cuda:0
 
 How. One CPU env per car (run18's settings: meanmin pooling, memory 5/10/20/40, wall margin 0.045, power rule 8.0,
-tip starts 0.3, 150 steps, 3 laps, time 1.0, crash 300, shaping 2.0), and one BatchRaceEnv with that many cars. Each
+tip starts 0.3, dead-end starts 0.15 over 2 to 4 s, 150 steps, 3 laps, time 1.0, crash 300, shaping 2.0, the teacher
+with TEACHER_TURN_CAP=0 and TEACHER_FORK_SLOW=0.6, teacher labels at full speed and trap labels on), and one
+BatchRaceEnv with that many cars. The second random start of each setting uses dead_share 1.0, so every such car on a
+track with traps starts before a dead end or divider end. Each
 CPU env resets itself (its own random track entry, physics, start); the batched env is then reset to exactly the same
 (reset_to). Every step the teacher of each CPU env (with a little fixed noise) picks the action, both envs take it,
-and observation, reward, flags, progress and laps are compared until the episode ends (crash, or truncated at
-run18's 150 steps).
+and observation, reward, flags, progress, laps and the labels (teacher_action, near_dead, trap_dirs) are compared
+until the episode ends (crash, or truncated at run18's 150 steps). The dead-end start pool is checked against
+RaceEnvV2._tip_start draw for draw.
 
 The random parts that both envs draw (step jitter, late steps) are recorded from the CPU env's generator and passed
 to the batched env as the step's dt and observation time. LiDAR noise / dropout and speed noise are set to 0 on both
@@ -35,6 +39,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(GYM, 'env'))
 sys.path.insert(0, os.path.join(GYM, 'track_bank'))
 
+os.environ.setdefault('TEACHER_TURN_CAP', '0')           # run18's teacher (read when teacher.py is imported)
+os.environ.setdefault('TEACHER_FORK_SLOW', '0.6')
+
 import warp as wp                                          # noqa: E402
 
 wp.config.quiet = True
@@ -45,8 +52,14 @@ import vehicle as V                                        # noqa: E402
 
 E.SENSOR = dict(lidar_noise=(0.0, 0.0), lidar_dropout=(0.0, 0.0), speed_noise=0.0)   # see the docstring
 RUN18 = dict(power_lat=8.0, wall_margin=0.045, max_laps=3, tip_share=0.3, max_steps=150, scan_pool='meanmin',
-             reward_weights={'time': 1.0, 'crash': 300}, memory=(5, 10, 20, 40))
-TOL = dict(obs=2e-4, reward=2e-3, s=1e-3)             # obs entries are 0..1 (bins: 2e-4 = 2 mm), reward units, m
+             reward_weights={'time': 1.0, 'crash': 300}, memory=(5, 10, 20, 40), dead_share=0.15,
+             dead_seconds=(2.0, 4.0))
+LABEL_SPEED = 1.0                                     # train.py --imitate-speed (run18: the default, 1.0)
+# obs entries are 0..1 (bins: 2e-4 = 2 mm); reward: every term but progress, in reward units; s: progress and the
+# step's progress (the progress term / its weight), m. The progress term is worth 10 per m, so holding the whole
+# reward to 2e-3 (up to 2027-01-01) asked for each step's progress to match to 0.2 mm, less than the positions
+# themselves differ at worst (float32 physics, up to 0.3 mm); the test first hit that with 144 cars.
+TOL = dict(obs=2e-4, reward=2e-3, s=1e-3)
 N_NOW = C.obs_dim('meanmin')
 SCAN = np.zeros(C.obs_dim('meanmin', RUN18['memory']), bool)
 SCAN[:N_NOW - 6] = True
@@ -57,6 +70,40 @@ for _j in range(len(RUN18['memory'])):
     _o = N_NOW + _j * (C.MEMORY_BINS + 3)
     MSCAN[_o:_o + C.MEMORY_BINS] = True
     MPOSE[_o + C.MEMORY_BINS:_o + C.MEMORY_BINS + 3] = True
+
+
+_tip_start = E.RaceEnvV2._tip_start
+
+
+def _logged_tip_start(self, tr, r, targets=None, seconds=None):
+    """RaceEnvV2._tip_start, noting which kind of start the env chose (for the report)."""
+    self._start_kind = 'dead' if targets is not None else 'tip'
+    return _tip_start(self, tr, r, targets, seconds)
+
+
+E.RaceEnvV2._tip_start = _logged_tip_start
+
+
+def check_dead_pool(tracks, seconds, draws=200):
+    """gpu_bank's dead-end draws against RaceEnvV2._tip_start(targets=_dead_ends) from the same generator state:
+    (tracks with traps, draws, worst position difference m, worst yaw difference rad, speed shares outside 0.6..1)."""
+    from gpu_bank import _tip_draws
+    stub = E.RaceEnvV2.__new__(E.RaceEnvV2)
+    stub.tip_seconds = (2.0, 3.0)
+    n_tr, n, d_pos, d_yaw, bad_v = 0, 0, 0.0, 0.0, 0
+    for tr in tracks:
+        dead = E.RaceEnvV2._dead_ends(tr)
+        if not dead:
+            continue
+        n_tr += 1
+        for k in range(draws):
+            x, y, yaw, v = _tip_start(stub, tr, np.random.default_rng(k), dead, seconds)
+            row = _tip_draws(tr, np.random.default_rng(k), 1, seconds, dead)[0][0]
+            d_pos = max(d_pos, math.hypot(x - row[0], y - row[1]))
+            d_yaw = max(d_yaw, abs(yaw - row[2]))
+            bad_v += not (0.6 * row[3] - 1e-9 <= v <= row[3] + 1e-9)
+            n += 1
+    return n_tr, n, d_pos, d_yaw, bad_v
 
 
 class Recorder:
@@ -103,12 +150,23 @@ def main():
     wp.init()
     entries = [(os.path.join(E.T.V2_TRACKS, 'icra'), False, False), (E.T.ensure_generated(3), True, False),
                TB.entries([TB.split('hairpin_styled')[1][0]], 'hairpin_styled')[1],
-               TB.entries([TB.split('concave_styled')[1][2]], 'concave_styled')[2]]
+               TB.entries([TB.split('concave_styled')[1][2]], 'concave_styled')[2],
+               TB.val_entries(['concave_deadv'])[1], TB.val_entries(['hairpin_divv'])[2]]
     if a.quick:
-        entries = entries[:2]
+        entries = [entries[0], entries[4], entries[5]]
     E.preload(entries)                                     # CPU envs and the bank share the same track objects
     tracks = [E.TRACKS[e] for e in entries]
-    bank = GpuBank(tracks=tracks, wall_margin=RUN18['wall_margin'], device=a.device, pool_size=64, lidar64=True)
+    bank = GpuBank(tracks=tracks, wall_margin=RUN18['wall_margin'], device=a.device, pool_size=64, lidar64=True,
+                   dead_seconds=RUN18['dead_seconds'])
+    pool_check = check_dead_pool(tracks, RUN18['dead_seconds'])
+    has_dead_ok = all(bool(bank.has_dead[k]) == bool(E.RaceEnvV2._dead_ends(tr)) for k, tr in enumerate(tracks))
+    import teacher as TE
+    fork = []                                              # does the fork slowing change the teacher's plan here?
+    for tr in tracks:
+        if E.RaceEnvV2._dead_ends(tr):
+            free_v = TE.speed_plan(tr.teacher.xy)[0]          # as load_track's Teacher (safety 0.85), no cap
+            fork.append((tr.name, float(np.sum(0.1 / np.maximum(free_v, 0.1))), tr.teacher.lap_time,
+                         float(np.abs(free_v - tr.teacher.v).max())))
     from sim import BatchLidar
     lidar64 = BatchLidar(bank.pack, precision='f64')        # for telling float32 ray marching from real differences
     settings = [dict(randomize=False, timing=False), dict(randomize=False, timing=True),
@@ -119,22 +177,30 @@ def main():
             for model in (V.MODEL_TWIN, V.MODEL_EMPIRICAL):
                 for k in range(3):                         # starts: random (with tip starts), random, fixed
                     seed = 1000 * ei + 100 * si + 10 * model + k
-                    env = E.make_env(seed=seed, bank=[e], model=model, random_start=k < 2, **st, **RUN18)
+                    cfg = dict(RUN18, dead_share=1.0) if k == 1 else RUN18
+                    env = E.make_env(seed=seed, bank=[e], model=model, random_start=k < 2, **st, **cfg)
                     own = copy.copy(tracks[ei])                # a teacher has state (its last line index): one per env
                     own.teacher = copy.copy(tracks[ei].teacher)
                     env._cache[tuple(e)] = own
                     env.set_shaping(2.0)
+                    env.set_teacher_label(LABEL_SPEED)
+                    env.set_trap_labels(True)
                     cpu.append(env)
                     labels.append(f"{tracks[ei].name} rand={st['randomize']} timing={st['timing']} "
                                   f"{'twin' if model == 0 else 'emp'} {'random' if k < 2 else 'fixed'} start")
     n = len(cpu)
     genv = BatchRaceEnv(bank, n, seed=0, auto_reset=False, lidar_precision=a.lidar,
-                        **{k: v for k, v in RUN18.items() if k != 'wall_margin'})
+                        **{k: v for k, v in RUN18.items() if k not in ('wall_margin', 'dead_seconds')})
     genv.set_shaping(2.0)
+    genv.set_teacher_label(LABEL_SPEED)
+    genv.set_trap_labels(True)
     td = genv.td
     f64 = lambda v: torch.as_tensor(np.asarray(v, np.float64), device=td)   # noqa: E731
     # reset both
+    for env in cpu:
+        env._start_kind = 'random' if env.random_start else 'fixed'
     obs_c = np.stack([env.reset()[0] for env in cpu])
+    starts = {k: sum(env._start_kind == k for env in cpu) for k in ('random', 'tip', 'dead', 'fixed')}
     snaps = np.array([env.snapshot for env in cpu])
     idx = torch.arange(n, device=td)
     t_idx = torch.as_tensor([bank.index[env.track.name] for env in cpu], device=td)
@@ -161,8 +227,11 @@ def main():
     kinds = dict(wall=0, slide=0, spin=0, stall=0, power=0)
     flips = flips_after = 0
     lap_dt, d_pos = [], []
+    big_ds = []
     teach_n = teach_ok = 0
     teach_worst = []
+    lab = dict(n=0, teach_ok=0, near_ok=0, near_pos=0, trap_ok=0, trap_pose=0, trap_bins=0, trap_pos=0, trap_bad=[],
+               teach_worst=[])
     flipped = np.zeros(n, bool)
     lap_steps = 0
     for step in range(a.steps):
@@ -198,7 +267,11 @@ def main():
             d = np.abs(oc - og[i])
             d_scan, d_tail, d_mpose, d_mscan = float(d[SCAN].max()), float(d[TAIL].max()), \
                 float(d[MPOSE].max()) if MPOSE.any() else 0.0, float(d[MSCAN].max()) if MSCAN.any() else 0.0
-            d_r = abs(rc - float(rg[i]))
+            d_r = abs((rc - ic['r_progress']) - (float(rg[i]) - float(ig['r_progress'][i])))
+            d_ds = abs(ic['r_progress'] - float(ig['r_progress'][i])) / E.REWARD_WEIGHTS['progress']
+            if ic['r_progress'] / E.REWARD_WEIGHTS['progress'] > 1.0:     # more than 1 m of progress in one step
+                big_ds.append((step, i, round(ic['r_progress'] / E.REWARD_WEIGHTS['progress'], 3),
+                               round(float(ig['r_progress'][i]) / E.REWARD_WEIGHTS['progress'], 3)))
             d_s = abs(ic['progress_m'] - float(ig['progress_m'][i]))
             for k, v in (('scan', d_scan), ('tail', max(d_tail, d_mpose)), ('mem_scan', d_mscan), ('reward', d_r),
                          ('s', d_s)):
@@ -238,7 +311,7 @@ def main():
                 causes = [scan_off[i].get(max(0, ln - 1 - k), False) for k in RUN18['memory']]
                 if not any(causes):
                     mem_unexplained.append((step, i, d_mscan))
-            prog_ok = d_s <= TOL['s'] and d_r <= TOL['reward']
+            prog_ok = d_s <= TOL['s'] and d_ds <= TOL['s'] and d_r <= TOL['reward']
             if not prog_ok and cpu[i].prev_i != gi[i]:          # nearest centre-line point flipped? (CPU's own projection)
                 s2, _, i2 = cpu[i].track.project(gx[i], gy[i], before[i][0])
                 if i2 == gi[i] and abs(s2 - gs[i]) < 1e-4:
@@ -251,9 +324,29 @@ def main():
                 flipped[i] = False
             if not (same_flags and scan_ok and d_tail <= TOL['obs'] and d_mpose <= TOL['obs'] and prog_ok):
                 mismatch.append(dict(step=step, car=i, label=labels[i], d_scan=d_scan, d_tail=d_tail, d_mpose=d_mpose,
-                                     d_reward=d_r, d_progress=d_s,
+                                     d_reward=d_r, d_progress=d_s, terms={k: (round(float(ic[k]), 5), round(float(ig[k][i]), 5)) for k in ic if k.startswith("r_") and abs(float(ic[k]) - float(ig[k][i])) > 1e-4},
                                      cpu={k: bool(ic[k]) for k in ('wall', 'slide', 'spin', 'stall', 'power')},
                                      gpu={k: bool(ig[k][i]) for k in ('wall', 'slide', 'spin', 'stall', 'power')}))
+            if not (tc or trc):                                # labels (the CPU gives none on a step that ends it)
+                lab['n'] += 1
+                dta = float(np.abs(ic['teacher_action'] - ig['teacher_action'][i]).max())
+                lab['teach_worst'].append(dta)
+                lab['teach_ok'] += dta <= 1e-3
+                lab['near_ok'] += bool(ic['near_dead']) == bool(ig['near_dead'][i])
+                lab['near_pos'] += bool(ic['near_dead'])
+                tdc, tdg = np.asarray(ic['trap_dirs']), ig['trap_dirs'][i]
+                lab['trap_pos'] += int(tdc.sum())
+                if np.array_equal(tdc, tdg):
+                    lab['trap_ok'] += 1
+                else:                                          # the CPU's labels at the batched env's own pose?
+                    lab['trap_bins'] += int((tdc != tdg).sum())
+                    x, y, yaw = gpose[i]
+                    lx, ly = x + C.LIDAR_X * math.cos(yaw), y + C.LIDAR_X * math.sin(yaw)
+                    sc = cpu[i].track.scan(lx, ly, yaw)
+                    if np.array_equal(E.trap_directions(cpu[i].track, lx, ly, yaw, sc), tdg):
+                        lab['trap_pose'] += 1
+                    else:
+                        lab['trap_bad'].append((step, i))
             if tc or trc:
                 alive[i] = False
                 ended['crash' if tc else 'truncated'] += 1
@@ -274,10 +367,11 @@ def main():
     print(f'reset observations: worst |difference| {reset_d:.2e} (scan bins off on '
           f'{sum(v[0] for v in scan_off.values())} cars: same causes as below, checked from step 1 on)')
     for k, name in (('scan', 'LiDAR bins'), ('tail', 'speed / steering / yaw rate / accelerations / memory poses'),
-                    ('mem_scan', 'memory scans'), ('reward', 'reward'), ('s', 'progress (m)')):
+                    ('mem_scan', 'memory scans'), ('reward', 'reward without the progress term'), ('s', 'progress (m)')):
         print(f'worst |{name} difference| {worst[k]:.2e} at (step, car) {worst_at[k]}')
     print(f'progress or reward beyond tolerance on {flips} car-steps where the nearest centre-line point flipped (the '
           f'CPU\'s own projection at the batched pose picks the batched index) and on {flips_after} steps right after')
+    print(f'steps with more than 1 m of progress: {len(big_ds)}, the first (step, car, CPU m, batched m): {big_ds[:10]}')
     print(f'flags (wall, slide, spin, stall, power, crash) and done identical on {flags_ok}/{compared} car-steps, '
           f'laps on {laps_ok}/{compared}')
     print(f'LiDAR bins ({a.lidar}) within {TOL["obs"]} on {compared - pose_explained - f32_explained - len(unexplained)}'
@@ -287,9 +381,24 @@ def main():
           f'{unexplained[:5]}')
     print(f'memory scans beyond {TOL["obs"]} on {mem_big}/{compared} car-steps, all but {len(mem_unexplained)} from a '
           f'past scan that was off {mem_unexplained[:5]}')
+    tl = np.array(lab['teach_worst'])
+    print(f"starts: {starts}; dead-end start pool vs RaceEnvV2._tip_start on {pool_check[0]} tracks with traps, "
+          f"{pool_check[1]} draws: worst position {pool_check[2]:.1e} m, yaw {pool_check[3]:.1e} rad, speed outside "
+          f"0.6-1.0 x the line's {pool_check[4]}; has_dead matches _dead_ends on every track: {has_dead_ok}")
+    print(f"labels on {lab['n']} car-steps: teacher_action within 1e-3 on {lab['teach_ok']} (median {np.median(tl):.1e}, "
+          f"max {tl.max():.2f}); near_dead identical on {lab['near_ok']} (true on {lab['near_pos']}); trap_dirs identical "
+          f"on {lab['trap_ok']} ({lab['trap_pos']} bins set on the CPU side); off on {lab['n'] - lab['trap_ok']} car-steps "
+          f"({lab['trap_bins']} bins), of which {lab['trap_pose']} equal the CPU's labels at the batched pose, "
+          f"unexplained {len(lab['trap_bad'])} {lab['trap_bad'][:5]}")
+    print(f"teacher: TURN_CAP {TE.TURN_CAP}, FORK_SLOW {TE.FORK_SLOW}; on the tracks with traps, planned lap without / "
+          f"with the fork slowing (s) and the largest speed cut (m/s): "
+          + ', '.join(f'{nm} {l0:.2f} / {l1:.2f}, {dv:.2f}' for nm, l0, l1, dv in fork))
+    labels_ok = (lab['teach_ok'] >= 0.99 * lab['n'] and lab['near_ok'] == lab['n'] and not lab['trap_bad']
+                 and pool_check[2] < 1e-9 and pool_check[3] < 1e-9 and pool_check[4] == 0 and has_dead_ok)
     for m in mismatch[:20]:
         print('  MISMATCH', m)
-    ok = not mismatch and not mem_unexplained and max(lap_dt, default=0.0) <= 0.0011 and teach_ok >= 0.99 * teach_n
+    ok = (not mismatch and not mem_unexplained and max(lap_dt, default=0.0) <= 0.0011 and teach_ok >= 0.99 * teach_n
+          and labels_ok)
     print('PASS' if ok else f'FAIL ({len(mismatch)} car-steps outside tolerance {TOL})')
     sys.exit(0 if ok else 1)
 

@@ -11,7 +11,14 @@ Per track (index t):
                             batched teacher action of Stage 3)
   start pools               rand_pool [tracks, P, 3]: RaceEnvV2.reset's random starts (x, y, yaw) that pass its free
                             check; tip_pool [tracks, P, 4]: its tip starts (x, y, yaw, the line's speed there);
-                            fixed [tracks, 3]: the fixed start
+                            dead_pool [tracks, P, 4]: its dead-end starts (run14, dead_seconds before a trap's mouth;
+                            a copy of tip_pool on tracks without traps, where has_dead [tracks] is False and the env
+                            never draws from it); fixed [tracks, 3]: the fixed start
+  labels (run15 / run17)    near_dead [tracks, n_max] (bool): RaceEnvV2._near_dead, by centre-line index;
+                            trap (warp uint8, the pack's layout) and has_trap [tracks]: the traps' cells
+                            (race_env_v2.trap_directions), for the trap-label kernel; trap_ox/oy/res float64
+All of it comes from the CPU env's own code on the same track objects, so the teacher's line and speed plan follow
+TEACHER_TURN_CAP and TEACHER_FORK_SLOW as set when teacher.py was imported (run18: 0 and 0.6).
 Padding repeats the last point, and every lookup is taken modulo the track's own n, so padding is never read.
 
 The pools hold the CPU env's own draws, filtered by its own check, so a start drawn from a pool has the CPU's
@@ -47,11 +54,12 @@ def _random_draws(tr, r, k):
     return np.array(out), np.array(ok)
 
 
-def _tip_draws(tr, r, k, seconds):
-    """k of RaceEnvV2._tip_start's draws without the speed share: (x, y, yaw, line speed), and the free check."""
+def _tip_draws(tr, r, k, seconds, targets=None):
+    """k of RaceEnvV2._tip_start's draws without the speed share: (x, y, yaw, line speed), and the free check.
+    targets: indices on the teacher line (dead-end starts: _dead_ends), else the hard corners (_tips)."""
     th = tr.teacher
     n = len(th.xy)
-    tips = E.RaceEnvV2._tips(th)
+    tips = E.RaceEnvV2._tips(th) if targets is None else targets
     out, ok = [], []
     for _ in range(k):
         j = int(tips[int(r.integers(len(tips)))])
@@ -66,6 +74,15 @@ def _tip_draws(tr, r, k, seconds):
         out.append((x, y, yaw, float(th.v[j])))
         ok.append(_free(tr, x, y, yaw))
     return np.array(out), np.array(ok)
+
+
+def _trap_mask(tr):
+    """race_env_v2.trap_directions' mask (cached on the track as the CPU caches it), or None without traps."""
+    if getattr(tr, '_trap_mask', None) is None:
+        import visible_pockets
+        t = visible_pockets.traps(tr)
+        tr._trap_mask = np.any([x['mask'] for x in t], axis=0) if t else False
+    return None if tr._trap_mask is False else tr._trap_mask
 
 
 def _free(tr, x, y, yaw):
@@ -94,7 +111,10 @@ def _pad(rows, width, fill_last=True):
 
 class GpuBank:
     def __init__(self, entries=None, tracks=None, wall_margin: float = 0.0, device: str = 'cpu',
-                 pool_size: int = 1024, tip_seconds=(2.0, 3.0), seed: int = 0, lidar64: bool = False):
+                 pool_size: int = 1024, tip_seconds=(2.0, 3.0), seed: int = 0, lidar64: bool = False,
+                 dead_seconds=(2.5, 4.5), labels: bool = True, pools: bool = True):
+        """dead_seconds: RaceEnvV2's (run18: (2.0, 4.0)). labels: build near_dead and the trap mask (needs the traps,
+        track_bank/visible_pockets). pools=False: fixed starts only (scoring), no random / tip / dead pools."""
         import torch
         self.device, self.td = device, torch_device(device)
         self.tracks = list(tracks) if tracks is not None else [E.load_track(tuple(e)) for e in entries]
@@ -115,9 +135,35 @@ class GpuBank:
         self.line_v = f64(_pad([tr.teacher.v for tr in trs], mmax))
         self.line_k = f64(_pad([tr.teacher.k for tr in trs], mmax))
         r = np.random.default_rng(seed)
-        self.rand_pool = f64(np.stack([_pool(_random_draws, tr, r, pool_size) for tr in trs]))
-        self.tip_pool = f64(np.stack([_pool(lambda t, g, k: _tip_draws(t, g, k, tip_seconds), tr, r, pool_size)
-                                      for tr in trs]))
+        self.has_dead = torch.zeros(len(trs), dtype=torch.bool, device=self.td)
+        if pools:
+            self.rand_pool = f64(np.stack([_pool(_random_draws, tr, r, pool_size) for tr in trs]))
+            self.tip_pool = f64(np.stack([_pool(lambda t, g, k: _tip_draws(t, g, k, tip_seconds), tr, r, pool_size)
+                                          for tr in trs]))
+            dead = []
+            for k, tr in enumerate(trs):
+                if E.RaceEnvV2._dead_ends(tr):
+                    dead.append(_pool(lambda t, g, kk: _tip_draws(t, g, kk, dead_seconds, E.RaceEnvV2._dead_ends(t)), tr, r, pool_size))
+                    self.has_dead[k] = True
+                else:
+                    dead.append(self.tip_pool[k].cpu().numpy())
+            self.dead_pool = f64(np.stack(dead))
+        else:
+            pool_size = 0
+        self.labels = labels
+        if labels:
+            self.near_dead = torch.as_tensor(np.stack([np.r_[E.RaceEnvV2._near_dead(tr),
+                                                             np.zeros(nmax - tr.n, bool)] for tr in trs]),
+                                             device=self.td)
+            masks = [_trap_mask(tr) for tr in trs]
+            import warp as wp
+            flat = np.concatenate([(m if m is not None else np.zeros(tr.edt.shape, bool)).astype(np.uint8).ravel()
+                                   for m, tr in zip(masks, trs)])
+            self.trap = wp.array(flat, dtype=wp.uint8, device=device)
+            self.has_trap = wp.array(np.array([m is not None for m in masks], np.uint8), dtype=wp.uint8, device=device)
+            self.trap_ox = wp.array(np.array([tr.ox for tr in trs], np.float64), dtype=wp.float64, device=device)
+            self.trap_oy = wp.array(np.array([tr.oy for tr in trs], np.float64), dtype=wp.float64, device=device)
+            self.trap_res = wp.array(np.array([tr.res for tr in trs], np.float64), dtype=wp.float64, device=device)
         fixed = []
         for tr in trs:
             x, y, yaw, _ = tr.pose_at(E.RaceEnvV2._fixed_start_s(tr))
@@ -155,3 +201,13 @@ class GpuBank:
         ey = -dx * ty + dy * tx
         s = torch.remainder(self.s[t, i] + along, self.length[t])
         return s, ey, i
+
+
+def train_entries(dead=0.4, dividers=0.25, visible=True, bays=0.0, switchbacks=0):
+    """The whole training bank of a train.py run as one list (defaults: run18's --dead-ends 0.4 --dividers 0.25
+    --visible-only). train.py deals these out to its workers (bank.partitions: disjoint slices, sizes differing by at
+    most one) and each worker picks uniformly from its slice, so one batched env picking uniformly from all of them
+    draws tracks with the same distribution."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), '..', 'track_bank'))
+    import bank as TB
+    return TB.train_entries(dead=dead, bays=bays, switchbacks=switchbacks, dividers=dividers, visible=visible)

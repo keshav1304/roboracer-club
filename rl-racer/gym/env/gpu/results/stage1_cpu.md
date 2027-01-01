@@ -1,4 +1,4 @@
-# Stage 1 results (cpu, 2026-12-31 14:29)
+# Stage 1 results (cpu, 2027-01-01 13:00)
 
 20 tracks, 600 rollouts of 40 control steps (2 s), wall margin 0.045 m, pose summation Kahan.
 
@@ -18,12 +18,12 @@ First crash (control step and kind: wall / slide / spin) the same on 100.00 % of
 | quantity | median | p95 | p99 | max | share over 1 cm |
 |---|---|---|---|---|---|
 | single beams (1,081) | 0.00000 | 0.00003 | 0.0001 | 243.353 | 0.0070 % |
-| mean bins (108) | 0.00000 | 0.00003 | 0.0001 | 24.335 | 0.0049 % |
+| mean bins (108) | 0.00001 | 0.00003 | 0.0001 | 24.335 | 0.0049 % |
 | min bins (108) | 0.00000 | 0.00003 | 0.0001 | 20.000 | 0.0063 % |
 | single beams, float64 kernel | 0.00000 | 0.00001 | 0.0000 | 0.000 | 0.0000 % |
 | mean bins, float64 kernel | 0.00000 | 0.00000 | 0.0000 | 0.000 | 0.0000 % |
 | min bins, float64 kernel | 0.00000 | 0.00000 | 0.0000 | 0.000 | 0.0000 % |
-| mean bins, Warp poses (end to end) | 0.00000 | 0.00004 | 0.0001 | 58.518 | 0.0124 % |
+| mean bins, Warp poses (end to end) | 0.00001 | 0.00003 | 0.0001 | 58.518 | 0.0122 % |
 | min bins, Warp poses (end to end) | 0.00000 | 0.00003 | 0.0001 | 20.000 | 0.0309 % |
 
 Ray marching: 4.7 steps per beam on average, at most 159, 0 beams hit the iteration cap.
@@ -36,16 +36,16 @@ Warp device: cpu (arm). CPU path: numba + ScanSimulator2D, one process, one core
 
 | cars | Warp physics, whole step (host bookkeeping incl.) | Warp physics kernel | Warp LiDAR + pooling kernels | Warp physics + LiDAR kernels | Warp LiDAR float64 + pooling |
 |---|---|---|---|---|---|
-| 1 | 6,083 | 27,747 | 6,133 | 5,023 | 6,118 |
-| 64 | 80,847 | 100,823 | 8,096 | 7,494 | 7,930 |
-| 1024 | 98,116 | 107,780 | 7,848 | 7,315 | 6,992 |
-| 4096 | 95,640 | 103,063 | 7,590 | 7,069 | 6,627 |
+| 1 | 6,288 | 30,057 | 5,006 | 4,291 | 5,010 |
+| 64 | 83,196 | 104,474 | 8,167 | 7,575 | 7,378 |
+| 1024 | 100,108 | 106,562 | 7,666 | 7,151 | 7,271 |
+| 4096 | 101,276 | 106,713 | 7,555 | 7,056 | 7,749 |
 
-CPU path (64 cars in a loop): physics 29,940, LiDAR + pooling 1,524, together 1,450 car-steps/s per core.
+CPU path (64 cars in a loop): physics 33,596, LiDAR + pooling 7,375, together 6,047 car-steps/s per core.
 
 ## Pass marks
 
 - twin position after 1 s, p95 <= 1 mm: PASS (p95 0.0043 mm, max 0.0095 mm)
-- LiDAR bins median <= 1 cm: PASS (mean bins 0.00000 cm, min bins 0.00000 cm)
+- LiDAR bins median <= 1 cm: PASS (mean bins 0.00001 cm, min bins 0.00000 cm)
 - same crash flags on >= 99 % of 2 s rollouts: PASS (100.00 %)
 - >= 20x the CPU car-steps/s: needs a GPU (not measured here)

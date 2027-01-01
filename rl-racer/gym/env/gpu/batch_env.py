@@ -10,13 +10,16 @@ CPU env (race_env_v2.py) stays the reference and the judge.
 Finished cars are reset in the same call (VecEnv style): obs holds the new episode's first observation and
 info['terminal_obs'] the last one of the old episode, for the cars in info['done'].
 
-Ported from RaceEnvV2 (main, 2026-12-31): the action mapping and envelope, the sensors (LiDAR noise and dropout, speed
+Ported from RaceEnvV2 (main, 2027-01-01): the action mapping and envelope, the sensors (LiDAR noise and dropout, speed
 noise, observation delay), timing (command delays via the physics queues, jitter, late steps), mean / mean+min pooling,
 the scan memory, progress on the centre line (windowed projection), the v4 reward with shaping, crash checks (wall,
 slide, spin, stall, power), laps, the step and lap limits, and resets: random track, physics model and parameters,
-random / tip / fixed starts drawn from the bank's pools.
-Not ported (not used by run18, or not on main): grip_shield, focus_track, practice and family weights, the
-expert_action teacher (Stage 3, see README), run14+'s dead-end starts and teacher / trap labels.
+random / tip / dead-end / fixed starts drawn from the bank's pools. The teacher (expert_action: pure pursuit on the
+teacher line with its speed plan, which includes the fork slowing when TEACHER_FORK_SLOW is set), and run15 / run17's
+labels: set_teacher_label (info 'teacher_action', 'near_dead') and set_trap_labels (info 'trap_dirs').
+Labels are computed for every car; the CPU env leaves them out of the info of a step that ends the episode, so use
+them where info['done'] is False.
+Not ported (not used by run18): grip_shield, focus_track, practice and family weights, SPEED_RULE_TRAIN.
 """
 from __future__ import annotations
 
@@ -46,8 +49,9 @@ class BatchRaceEnv:
                  empirical_share: float = 0.3, reward_weights: dict | None = None, slide_is_crash: bool = True,
                  use_envelope: bool = True, max_steps: int = 3000, max_laps: int = 10, gamma: float = 0.995,
                  timing: bool = True, model: int | None = None, power_lat: float | None = None,
-                 power_thr: float = 0.25, tip_share: float = 0.0, scan_pool: str = 'mean', memory=(),
-                 kahan: bool = True, auto_reset: bool = True, lidar_precision: str = 'f32'):
+                 power_thr: float = 0.25, tip_share: float = 0.0, dead_share: float = 0.0, scan_pool: str = 'mean',
+                 memory=(), kahan: bool = True, auto_reset: bool = True, lidar_precision: str = 'f32'):
+        """As RaceEnvV2's arguments. tip_seconds / dead_seconds / wall_margin are the bank's (GpuBank)."""
         import torch
         self.torch = torch
         unknown = set(reward_weights or {}) - set(E.REWARD_WEIGHTS)
@@ -61,6 +65,10 @@ class BatchRaceEnv:
         self.max_steps, self.max_laps, self.gamma, self.timing = max_steps, max_laps, gamma, timing
         self.fixed_model, self.power_lat, self.power_thr = model, power_lat, power_thr
         self.tip_share, self.scan_pool, self.auto_reset = tip_share, scan_pool, auto_reset
+        self.dead_share = dead_share
+        if (dead_share or random_start) and not hasattr(bank, 'rand_pool'):
+            raise ValueError('random starts need a GpuBank built with pools (GpuBank(pools=True))')
+        self.teacher_label, self.trap_labels = None, False
         self.offsets = tuple(int(k) for k in memory)
         self.obs_dim = C.obs_dim(scan_pool, self.offsets)
         self.gen = torch.Generator(device=self.td)
@@ -100,6 +108,19 @@ class BatchRaceEnv:
     def set_shaping(self, k: float):
         self.shaping_k = float(k)
         self.w['shaping'] = float(k)
+
+    def set_teacher_label(self, speed_scale: float | None):
+        """RaceEnvV2.set_teacher_label: info gets 'teacher_action' (the teacher at its planned speeds x speed_scale,
+        at the state after the step) and 'near_dead'. None stops it."""
+        if speed_scale is not None and not self.bank.labels:
+            raise ValueError('teacher labels need a GpuBank built with labels=True')
+        self.teacher_label = speed_scale
+
+    def set_trap_labels(self, on: bool = True):
+        """RaceEnvV2.set_trap_labels: info gets 'trap_dirs' [cars, 108] (uint8)."""
+        if on and not self.bank.labels:
+            raise ValueError('trap labels need a GpuBank built with labels=True')
+        self.trap_labels = bool(on)
 
     def envelope(self, speed):
         """contract.envelope: np.interp(|speed|, ENV_SPEEDS, ENV_WHEEL)."""
@@ -154,18 +175,41 @@ class BatchRaceEnv:
         return -self.w['shaping'] * (ey - self.bank.tey[t, i % self.bank.n[t]]) ** 2
 
     # ---- observation ----------------------------------------------------------------------------------
-    def _scan(self, idx, x, y, yaw):
-        """Noisy LiDAR at the rear-axle pose (x, y, yaw) of cars idx: (mean bins, min bins), float32 [m, 108]."""
+    def _scan(self, idx, x, y, yaw, traps=False):
+        """Noisy LiDAR at the rear-axle pose (x, y, yaw) of cars idx: (mean bins, min bins), float32 [m, 108].
+        traps: also the trap labels of that scan (before noise), kept in self._trap_dirs."""
         torch = self.torch
-        lp = torch.stack([x + C.LIDAR_X * torch.cos(yaw), y + C.LIDAR_X * torch.sin(yaw), yaw], 1)
-        lp = (lp if self.lidar.precision == 'f64' else lp.float()).contiguous()
+        lp64 = torch.stack([x + C.LIDAR_X * torch.cos(yaw), y + C.LIDAR_X * torch.sin(yaw), yaw], 1).contiguous()
+        lp = (lp64 if self.lidar.precision == 'f64' else lp64.float()).contiguous()
         tr = self.track[idx].to(torch.int32).contiguous()
         ranges, _ = self.lidar.scan_wp(wp.from_torch(lp), wp.from_torch(tr))
+        if traps:
+            self._trap_dirs = self._traps(lp64, tr, ranges)
         noise = self.lidar_noise[idx].float().contiguous()
         drop = self.lidar_dropout[idx].float().contiguous()
         self._noise_seed += 1
         mb, nb = self.lidar.pool_wp(ranges, wp.from_torch(noise), wp.from_torch(drop), self._noise_seed)
         return wp.to_torch(mb).clone(), wp.to_torch(nb).clone()
+
+    def _traps(self, lp64, tr, ranges):
+        """race_env_v2.trap_directions for the cars of a scan: [m, 108] uint8."""
+        from kernels import trap_dirs
+        b, m = self.bank, lp64.shape[0]
+        if not hasattr(self, '_trap_const'):
+            seg = np.array_split(np.arange(C.NUM_BEAMS), C.LIDAR_BINS)
+            mid = np.array([c[len(c) // 2] for c in seg])
+            ang = -C.FOV / 2 + mid * C.FOV / (C.NUM_BEAMS - 1)
+            self._trap_const = (wp.array(mid.astype(np.int32), device=self.device),
+                                wp.array(ang.astype(np.float64), dtype=wp.float64, device=self.device),
+                                wp.array(np.arange(0.05, C.MAX_RANGE, 0.05), dtype=wp.float64, device=self.device))
+        mid, ang, rays = self._trap_const
+        out = self.torch.zeros(m, C.LIDAR_BINS, dtype=self.torch.uint8, device=self.td)
+        from sim import warp_stream
+        wp.launch(trap_dirs, dim=m * C.LIDAR_BINS, device=self.device, stream=warp_stream(self.device),
+                  inputs=[wp.from_torch(lp64, dtype=wp.float64), wp.from_torch(tr), ranges, b.trap, b.pack.off,
+                          b.pack.h, b.pack.w, b.trap_ox, b.trap_oy, b.trap_res, b.has_trap, mid, ang, rays,
+                          C.LIDAR_BINS, wp.from_torch(out)])
+        return out
 
     def _memory(self, idx, min_bins, x, y, yaw, speed):
         """contract.ScanMemory.update for cars idx (a ring of the last max(offsets) + 1 entries per car)."""
@@ -193,10 +237,10 @@ class BatchRaceEnv:
             out += [self.mem_scan[idx, j], f.float()]
         return torch.cat(out, 1)
 
-    def _observe(self, idx, x, y, yaw, v, yaw_rate):
+    def _observe(self, idx, x, y, yaw, v, yaw_rate, traps=False):
         """RaceEnvV2._observe for cars idx: rear-axle pose, true speed, yaw rate (float64 tensors)."""
         torch = self.torch
-        mean_b, min_b = self._scan(idx, x, y, yaw)
+        mean_b, min_b = self._scan(idx, x, y, yaw, traps)
         v_meas = v * (1.0 + self._normal(len(idx), E.SENSOR['speed_noise'])) if self.randomize else v
         vh = torch.stack([v_meas, self.v_hist[idx, 0], self.v_hist[idx, 1]], 1)
         self.v_hist[idx] = vh
@@ -237,9 +281,15 @@ class BatchRaceEnv:
                     obs_delay=u(E.TIMING['obs_delay']) if self.timing else torch.zeros(m, dtype=torch.float64, device=self.td))
         # start
         if self.random_start:
-            tip = (self._u(m, 0, 1) < self.tip_share) if self.tip_share > 0 else torch.zeros(m, dtype=torch.bool, device=self.td)
+            no = torch.zeros(m, dtype=torch.bool, device=self.td)
+            # RaceEnvV2: a dead-end start with dead_share on tracks with traps, else a tip start with tip_share
+            dead = ((self._u(m, 0, 1) < self.dead_share) & b.has_dead[t]) if self.dead_share > 0 else no
+            tip = ~dead & (self._u(m, 0, 1) < self.tip_share) if self.tip_share > 0 else no
             j = torch.randint(b.pool_size, (m,), device=self.td, generator=self.gen)
             rp, tp = b.rand_pool[t, j], b.tip_pool[t, j]
+            if self.dead_share > 0:
+                tp = torch.where(dead[:, None], b.dead_pool[t, j], tp)
+                tip = tip | dead
             v_rand = torch.where(self._u(m, 0, 1) < 0.7, self._u(m, 0.0, 5.0), torch.zeros(m, dtype=torch.float64, device=self.td))
             v_tip = tp[:, 3] * self._u(m, 0.6, 1.0)
             x = torch.where(tip, tp[:, 0], rp[:, 0])
@@ -391,7 +441,7 @@ class BatchRaceEnv:
         self.obs_pose = torch.stack([snap[:, 0], snap[:, 1], snap[:, 2], t_now], 1)
         self.last_steer, self.last_thr_action = steer_cmd.clone(), a1.clone()
         idx = torch.arange(n, device=td)
-        obs = self._observe(idx, snap[:, 0], snap[:, 1], snap[:, 2], snap[:, 3], yaw_rate)
+        obs = self._observe(idx, snap[:, 0], snap[:, 1], snap[:, 2], snap[:, 3], yaw_rate, traps=self.trap_labels)
         terminated = crash
         truncated = (~crash) & ((self.laps >= self.max_laps) | (self.steps >= self.max_steps))
         done = terminated | truncated
@@ -399,6 +449,11 @@ class BatchRaceEnv:
                     lap_time=lap_time, s=s, ey=ey, speed=cspeed, sim_time=t_now, steer_cmd=steer_cmd,
                     thr_cmd=thr_cmd, demand_ratio=ratio, slip_front=res['out'][:, 1].double(),
                     slip_rear=res['out'][:, 2].double(), progress_m=self.progress.clone(), done=done, **terms)
+        if self.teacher_label is not None:          # at the state after the step, before any reset (valid where ~done)
+            info['teacher_action'] = self.expert_action(self.teacher_label)
+            info['near_dead'] = self.bank.near_dead[t, i]
+        if self.trap_labels:
+            info['trap_dirs'] = self._trap_dirs
         self._obs = obs
         if self.auto_reset and bool(done.any()):
             d = torch.nonzero(done)[:, 0]
