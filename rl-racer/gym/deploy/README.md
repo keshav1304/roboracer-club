@@ -1,6 +1,6 @@
 # Deploy, running a policy in AutoDRIVE
 
-Owner Rishabh. The node that runs a gym policy in AutoDRIVE; `rl_policy_v2_margin_s1_27M.npz` ran 10 clean laps on the ICRA 2026 track with it at 11.24 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
+Owner Rishabh. The node that runs a gym policy in AutoDRIVE; `rl_policy_v2_margin_s1_27M.npz` (removed 2026-12-31, see ../policies/README.md) ran 10 clean laps on the ICRA 2026 track with it at 11.24 s average. Terms like grip shield and flying lap are explained in [../README.md](../README.md#words-we-use). Change anything you like, but check the pitfalls below first. Each one cost us a crash.
 
 | File | What it is |
 |---|---|
@@ -37,8 +37,9 @@ source /opt/ros/humble/setup.bash && cd /rl
 
 ```bash
 python3 tools/status.py                       # should print pos=(0.80,3.16) ... at the spawn
-cp ../policies/rl_policy_v2_margin_s1_27M.npz .   # (on the host) the policy file has to be in this folder
-python3 rl_deploy_node_v2.py rl_policy_v2_margin_s1_27M.npz --laps 3 --tag margin
+cp ../policies/rl_policy_run21b_ema.npz .   # (on the host) the policy file has to be in this folder
+python3 rl_deploy_node_v2.py rl_policy_run21b_ema.npz --laps 3 --tag run21b
+# this node does not apply the speed rule yet (SPEED_RULE, train/notes/run21b.md), so run21b drives at its own pace here
 python3 tools/reset.py
 ```
 

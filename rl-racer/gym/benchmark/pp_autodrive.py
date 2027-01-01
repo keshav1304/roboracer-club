@@ -1,4 +1,4 @@
-"""Pure pursuit on a race line (race_lines.py) in AutoDRIVE: the baseline for the RL policies.
+"""Pure pursuit on a race line (lines/) in AutoDRIVE: the baseline for the RL policies.
 
 The car goes through the same control path as a gym policy (autodrive/rl/gym_policy.py GymPolicyEnv: gym action ->
 AutoDRIVE commands) and the controller is the teacher's (../env/teacher.py Teacher.commands): lookahead 0.5 m + 0.25 s
@@ -47,7 +47,7 @@ def main():
     ap.add_argument('--episodes', type=int, default=3)
     ap.add_argument('--laps', type=int, default=10)
     ap.add_argument('--log', default=None, help='save every step to this .npz')
-    ap.add_argument('--scans', action='store_true', help='also save every LiDAR scan (for place_model.py)')
+    ap.add_argument('--scans', action='store_true', help='also save every LiDAR scan')
     a = ap.parse_args()
     # laps from the simulator's own lap counter, so every lap time is a flying lap
     env = GymPolicyEnv(port=a.port, track_name='none', max_laps=a.laps, max_steps=a.laps * 3000,

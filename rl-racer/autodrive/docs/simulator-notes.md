@@ -1,3 +1,5 @@
+> The training code this page describes (PPO directly in AutoDRIVE) was removed on 2026-12-31; it is on `main` up to commit 4329338. Training now happens in `../../gym/`.
+
 # Simulator notes
 
 Measured on the Windows compete builds, with an RTX 4060 laptop GPU and 16 GB of RAM.

@@ -1,3 +1,5 @@
+> The training code this page describes (PPO directly in AutoDRIVE) was removed on 2026-12-31; it is on `main` up to commit 4329338. Training now happens in `../../gym/`.
+
 # Reward
 
 The weights are in `REWARD_PRESETS` in [rl/autodrive_env.py](../rl/autodrive_env.py). Choose a preset

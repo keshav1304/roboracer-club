@@ -73,8 +73,8 @@ and [AutoDRIVE-F1TENTH-Sim-Racing](https://github.com/AutoDRIVE-Ecosystem/AutoDR
 (`autodrive_simulator_compete_windows.zip` unless noted). `2026-iros` (`iros_2026`), `2026-icra` (`icra`), `2025-icra`
 (`icra_2025`), `2025-cdc-tf` (`cdc_tf_2025`) and the practice build (`practice`) have centre lines here,
 all checked by driving two laps along them with no crashes; `2024-cdc` trains with track `none`, where
-progress is the forward distance. List them in
-`SIM_EXES_NONE` in `launch.local.bash` and each simulator runs a different one.
+progress is the forward distance. (The old training launcher, removed 2026-12-31, took them from `SIM_EXES_NONE` in
+`launch.local.bash`.) Testing now goes through `../../gym/benchmark/run_autodrive.sh`.
 
 | Release | Spawn (x, y) | Reset | Notes |
 | --- | --- | --- | --- |
@@ -89,6 +89,5 @@ progress is the forward distance. List them in
 The 2024 and 2025 builds send `V1 Speed` instead of `V1 Linear Velocity`, and the 2025 builds read
 `Reset` instead of `V1 Reset`. [rl/sim_bridge.py](../rl/sim_bridge.py) handles both.
 
-**Testing on one track:** in the launcher, option `k` picks one build for every simulator (or `a` for
-all in turn). Then option 4 tests in the window, or 5 tests headless. `BUILD=2 bash launch.bash`
-does the same from the command line. Names for the list come from `SIM_BUILD_NAMES`.
+**Testing on one track:** `SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' bash ../../gym/benchmark/run_autodrive.sh rl ../policies/rl_policy_run21b_ema.npz TRACK 3 10` (the current policy with its speed rule)
+from `gym/benchmark/` (see its README).

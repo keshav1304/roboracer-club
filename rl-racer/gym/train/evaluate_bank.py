@@ -1,7 +1,7 @@
 """Deterministic evaluation of checkpoints on tracks they never trained on, and picking the best seed.
 
   python train/evaluate_bank.py train/runs/X/final.zip train/runs/Y/final.zip            # 200 validation entries
-  python train/evaluate_bank.py policies/rl_policy_run11_s0_ema.npz --groups val,hard             # an exported policy
+  python train/evaluate_bank.py policies/rl_policy_run18_s0.npz --groups val,hard             # an exported policy
   python train/evaluate_bank.py ... --groups val,hard,icra --out results.json
   python train/evaluate_bank.py ... --pick pick.txt         # also writes "<best checkpoint> <its seed>" to pick.txt
 
@@ -13,6 +13,11 @@ the same conditions as Rubi's gate G1. Groups:
                  val_concave_styled and val_hairpin_styled the restyled walls' (160 and 60)
   hard  our 40 hard tracks as generated (hard_tracks.py)
   val_concave_dead, val_hairpin_dead   tracks with dead ends (100 and 60 entries), not part of val
+  val_switchback_styled, val_concave_bay, val_hairpin_bay, val_switchback_bay   run14's new features (bank.py), not
+                 part of val either
+  val_concave_div, val_hairpin_div   run15's divider ends (100 entries), not part of val
+  val_concave_deadv, val_hairpin_deadv, val_concave_divv, val_hairpin_divv   the same with the pockets a car cannot
+                                     see are closed in time filled (track_bank/visible_pockets.py)
   real  ICRA 2026 and IROS 2026 as raced, mirrored, reversed and both (8 entries)
   icra, iros_2026   the gym copies of the ICRA 2026 and IROS 2026 tracks, never trained on
 Ranking (on the first group): clean entries, then metres driven before any crash, then mean flying lap
@@ -122,6 +127,7 @@ def summarise(rows):
                 why={k: sum(r['why'] == k for r in rows) for k in ('wall', 'slide', 'spin', 'stall', 'power')},
                 progress_m=float(sum(r['progress_m'] for r in rows)),
                 lap_vs_teacher=float(np.mean(ratio)) if ratio else None,
+                lap_s=float(np.mean([r['flying'] for r in clean if r['flying']])) if any(r['flying'] for r in clean) else None,
                 min_clear=float(min(r['min_clear'] for r in rows)),
                 med_clear=float(np.median([r['med_clear'] for r in rows])))
 
@@ -167,8 +173,15 @@ if __name__ == '__main__':
             print(f'{name:52s} {s["clean"]:3d}/{s["n"]:<3d} {w["wall"]:3d}/{w["slide"]}/{w["spin"]}/{w["stall"]}/{w["power"]:<22d}'
                   f' {s["progress_m"]:8.0f}   {lap:>9s}     {s["min_clear"]:.2f} / {s["med_clear"]:.2f} m')
     if a.jitter:
-        sets = [('validation', [g for g in groups if g.startswith('val') and not g.endswith('_dead')]),
-                ('dead ends', [g for g in groups if g.endswith('_dead')])]
+        new = ('val_switchback_styled', 'val_concave_bay', 'val_hairpin_bay', 'val_switchback_bay')
+        sets = [('validation', [g for g in groups if g.startswith('val') and not g.endswith(('_dead', '_div', '_deadv', '_divv'))
+                                and g not in new]),
+                ('dead ends', [g for g in groups if g.endswith('_dead')]),
+                ('dead ends, seeable', [g for g in groups if g.endswith('_deadv')]),
+                ('switchbacks', [g for g in groups if g == 'val_switchback_styled']),
+                ('bays', [g for g in groups if g.endswith('_bay')]),
+                ('divider ends', [g for g in groups if g.endswith('_div')]),
+                ('divider ends, seeable', [g for g in groups if g.endswith('_divv')])]
         sets += [(g, [g]) for g in groups if not g.startswith('val')]
         for title, gs in sets:
             part = [r for r in rows if r['group'] in gs]

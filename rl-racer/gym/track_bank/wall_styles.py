@@ -21,6 +21,14 @@ path and its corridor (the free space the generator promises) and only ever adds
 
   dead ends      only when asked for (the *_dead families): a lane that seems to carry straight on where the road
                  turns off, narrowing to nothing, like the pocket on ICRA 2026. See dead_end below.
+  bays           only when asked for (the *_bay families, run14): the same at tight bends, but the lane keeps its
+                 width or widens and ends in a round floor, like the pocket on CDC-TF 2025 and the inside of IROS
+                 2024's round section. A narrowing dead end shows it is one from far off; a bay looks like road
+                 until the floor. See bay below.
+  divider ends   only when asked for (the *_div families, run15): the road turns 60 to 135 degrees round the free end
+                 of a thin divider, and behind the divider a blind lane runs back alongside the lane the car came
+                 in on, ending in a round floor. Going all the way round the divider's end, as round a hairpin's,
+                 leads into it. Both failures on CDC-TF 2025 and IROS 2024 are this. See divider_end below.
 
 Every change is checked for shortcuts: a bend's added floor stays at least GAP from any other part of the track,
 and every wall must still be exactly one piece afterwards (a way through a wall cuts it in two or removes it).
@@ -71,6 +79,19 @@ DEAD_MOUTH = (0.8, 1.4)         # its width where it leaves the road, as a share
 DEAD_TIP = (0.05, 0.35)         # m; half its width at the far end
 DEAD_TAPER = (0.6, 1.6)         # how it narrows: 1 in a straight line, below 1 late, above 1 early
 DEAD_MARGIN = 8.0               # m of map around a track with dead ends
+BAY_MIN_TURN = 70.0             # degrees; only bends at least this tight get a bay (both test-track bays sit at U-turns)
+BAY_SHARE = 0.5                 # chance such a bend gets one (every track gets at least one if any fits)
+BAY_DEPTH = (1.2, 3.5)          # m its floor runs past the road's outer wall, round floor included
+BAY_WIDTH = (1.0, 1.8)          # its width as a share of the lane's (CDC-TF 2025's pocket is wider than the exit)
+BAY_SWELL = (0.0, 0.4)          # how much wider it gets halfway down, as a share of its width (a round room)
+BAY_YAW = 35.0                  # degrees; the most it points away from the lane it seems to continue
+DIV_TURN = (60.0, 135.0)        # degrees the road turns round the divider's end (CDC-TF 2025's and IROS 2024's ~90)
+DIV_SHARE = 0.5                 # chance such a bend gets one (every track gets at least one if any fits)
+DIV_DEPTH = (2.0, 4.5)          # m the blind lane runs back from where the bend starts, round floor included
+DIV_MIN_DEPTH = 1.5             # m; a shorter one is not worth having and is dropped
+DIV_WALL = (0.2, 0.35)          # m; the divider between the blind lane and the lane the car came in on
+DIV_WIDTH = (0.8, 1.6)          # its width as a share of the lane's
+DIV_SWELL = (0.0, 0.5)          # how much wider its closed end is, widening away from the lane (IROS 2024's is round)
 SEP = 3.0                       # m along the track: closer than this is the same part of the track
 MARGIN = 4.5                    # m of map around the track, room for bulges
 
@@ -231,20 +252,126 @@ def dead_end(xy, w, idx, side, rng, shrink=1.0):
     return np.vstack([axis + half[:, None] * nrm, (axis - half[:, None] * nrm)[::-1]]), depth
 
 
-def add_dead_ends(g, xy, w, free, lab, rng):
-    """Dead ends at some of the track's bends: (free mask, labels, depths of those that fit)."""
+def bay(xy, w, idx, side, rng, shrink=1.0):
+    """A bay at a bend: (polygon of the free space, its depth past the road's outer wall in metres). Placed as
+    dead_end places a dead end (roughly straight on where the road turns, from the bend's start, or from its end for
+    the reversed track), but it widens to BAY_WIDTH of the lane, may swell, and ends in a half circle."""
+    i = int(idx[5] if side == 0 else idx[-6])
+    d = tangents(xy)[i] * (1 if side == 0 else -1)
+    yaw = math.radians(rng.uniform(-BAY_YAW, BAY_YAW))
+    d = np.array([d[0] * math.cos(yaw) - d[1] * math.sin(yaw), d[0] * math.sin(yaw) + d[1] * math.cos(yaw)])
+    nrm = np.array([-d[1], d[0]])
+    reach = np.arange(0.0, 6.0, 0.05)
+    gap = np.linalg.norm((xy[i] + reach[:, None] * d)[:, None, :] - xy[idx][None], axis=2) - w[idx][None] / 2
+    out = np.flatnonzero(gap.min(1) > 0)
+    if not len(out):
+        return None
+    r0 = float(reach[out[0]])
+    half0 = 0.5 * w[i]
+    half_b = half0 * rng.uniform(*BAY_WIDTH)
+    swell = rng.uniform(*BAY_SWELL)
+    depth = max(rng.uniform(*BAY_DEPTH) * shrink - half_b, 0.2)           # straight part; the round floor adds half_b
+    L = r0 + depth
+    s = np.linspace(0, 1, 60)
+    past = np.clip((s * L - r0) / depth, 0, 1)
+    half = np.where(s * L < r0, half0 + (half_b - half0) * s * L / max(r0, 1e-6),
+                    half_b * (1 + swell * np.sin(np.pi * past)))
+    axis = xy[i] + s[:, None] * L * d
+    a = np.linspace(0, np.pi, 21)[1:-1]                                    # the round floor, from +nrm through +d
+    floor = axis[-1] + half[-1] * (np.cos(a)[:, None] * nrm + np.sin(a)[:, None] * d)
+    return np.vstack([axis + half[:, None] * nrm, floor, (axis - half[:, None] * nrm)[::-1]]), depth + half_b
+
+
+def divider_end(xy, w, idx, side, rng, shrink=1.0):
+    """A blind lane behind a divider at a bend: (polygon of the free space, its depth in metres, the path indices of
+    the lane it runs beside, where the bend starts, the way the car comes in). Side 0: the car comes in at the bend's
+    start; the blind lane lies on the inside of the turn, DIV_WALL from that lane and parallel to it, and runs from
+    where it meets the road after the bend back past the bend's start. The divider is the wall left between them;
+    its free end is the bend's inner corner. Side 1 is the same from the bend's far end, for the reversed track."""
+    n = len(xy)
+    i = int(idx[5] if side == 0 else idx[-6])                              # bends() adds 5 points on each side
+    d = tangents(xy)[i] * (1 if side == 0 else -1)
+    left = np.array([-d[1], d[0]])
+    inner = left if (xy[idx[5:-5]].mean(0) - xy[i]) @ left > 0 else -left
+    h, t = 0.5 * w[i], rng.uniform(*DIV_WALL)
+    width = 2 * h * rng.uniform(*DIV_WIDTH)
+    o = h + t                                                              # its edge next to the divider
+    reach = np.arange(0.0, 8.0, 0.05)                                      # where its middle meets the road
+    mid = xy[i] + (o + width / 2) * inner + reach[:, None] * d
+    gap = (np.linalg.norm(mid[:, None, :] - xy[idx][None], axis=2) - w[idx][None] / 2).min(1)
+    meet = np.flatnonzero(gap < 0)
+    if not len(meet) or gap[0] < width / 2:                               # never meets it, or starts on it
+        return None
+    end = float(reach[meet[0]]) + width / 2
+    depth = rng.uniform(*DIV_DEPTH) * shrink
+    swell = rng.uniform(*DIV_SWELL)
+    floor_w = width * (1 + swell)
+    straight = max(depth - floor_w / 2, 0.2)                               # the round floor adds floor_w / 2
+    s = np.linspace(end, -straight, 60)
+    wide = width * (1 + swell * np.sin(np.pi / 2 * np.clip(-s / straight, 0, 1)))   # widens away from the lane
+    P = lambda s_, o_: xy[i] + np.asarray(s_)[:, None] * d + np.asarray(o_)[:, None] * inner   # noqa: E731
+    c = P([-straight], [o + floor_w / 2])[0]
+    a = np.linspace(0, np.pi, 21)[1:-1]                                    # the round floor, inner edge to outer
+    floor = c + floor_w / 2 * (-np.cos(a)[:, None] * inner - np.sin(a)[:, None] * d)
+    poly = np.vstack([P(s, np.full(len(s), o)), floor, P(s[::-1], (o + wide)[::-1])])
+    back = (i - np.arange(1, int((depth + 1.0) / 0.1)) * (1 if side == 0 else -1)) % n
+    return poly, depth, back, xy[i], d
+
+
+def add_divider_ends(g, xy, w, free, lab, rng):
+    """Divider ends (divider_end) at some of the track's 60 to 135 degree bends: (free mask, labels, their depths).
+    As add_dead_ends, plus: all of the blind lane behind the bend's start stays at least most of DIV_WALL[0] from the
+    floor that is already there, so the divider is whole and the lane it runs beside is untouched."""
     n, depths = len(xy), []
-    todo = [b for b in bends(xy) if b[2] >= DEAD_MIN_TURN]
+    todo = [b for b in bends(xy) if DIV_TURN[0] <= b[2] <= DIV_TURN[1]]
     todo = [todo[j] for j in rng.permutation(len(todo))]
-    want = max(1, int((rng.random(len(todo)) < DEAD_SHARE).sum()))
+    want = max(1, int((rng.random(len(todo)) < DIV_SHARE).sum()))
+    to_floor = ndimage.distance_transform_edt(~free) * RES
+    for idx, _, _ in todo:
+        if len(depths) >= want:
+            break
+        side = int(rng.integers(2))
+        for t in range(16):                                                # other side first, then shorter ones
+            res = divider_end(xy, w, idx, (side + t // 2) % 2, rng, (1.0, 0.8, 0.6, 0.4)[t // 4])
+            if res is None or res[1] < DIV_MIN_DEPTH:
+                continue
+            poly, depth, back, p0, d = res
+            add = fill(g, poly) & ~free
+            if not add.any():
+                continue
+            rows, cols = np.nonzero(add)
+            behind = (g.world(rows, cols) - p0) @ d < -0.2
+            if behind.any() and to_floor[rows[behind], cols[behind]].min() < 0.75 * DIV_WALL[0]:
+                continue
+            clear = ndimage.distance_transform_edt(~far_from(lab, np.r_[idx, back], n)) * RES
+            edge = add[0].any() or add[-1].any() or add[:, 0].any() or add[:, -1].any()
+            if not edge and clear[add].min() >= GAP and walls_sound(free, free | add):
+                free = free | add
+                _, (ir, ic) = ndimage.distance_transform_edt(lab < 0, return_indices=True)
+                lab[add] = lab[ir[add], ic[add]]
+                to_floor = ndimage.distance_transform_edt(~free) * RES
+                depths.append(depth)
+                break
+    return free, lab, depths
+
+
+def add_dead_ends(g, xy, w, free, lab, rng, kind='dead'):
+    """Dead ends (kind 'dead') or bays ('bay') at some of the track's bends: (free mask, labels, depths of those
+    that fit)."""
+    n, depths = len(xy), []
+    min_turn, share, make, min_depth = ((DEAD_MIN_TURN, DEAD_SHARE, dead_end, DEAD_MIN_DEPTH) if kind == 'dead' else
+                                        (BAY_MIN_TURN, BAY_SHARE, bay, BAY_DEPTH[0] * 0.4))
+    todo = [b for b in bends(xy) if b[2] >= min_turn]
+    todo = [todo[j] for j in rng.permutation(len(todo))]
+    want = max(1, int((rng.random(len(todo)) < share).sum()))
     for idx, _, _ in todo:
         if len(depths) >= want:
             break
         clear = ndimage.distance_transform_edt(~far_from(lab, idx, n)) * RES   # m to any other part of the track
         side = int(rng.integers(2))
         for t in range(16):                                                # other shapes first, then shorter ones
-            res = dead_end(xy, w, idx, (side + t // 2) % 2, rng, (1.0, 0.8, 0.6, 0.4)[t // 4])
-            if res is None or res[1] < DEAD_MIN_DEPTH:
+            res = make(xy, w, idx, (side + t // 2) % 2, rng, (1.0, 0.8, 0.6, 0.4)[t // 4])
+            if res is None or res[1] < min_depth:
                 continue
             add = fill(g, res[0]) & ~free
             edge = add[0].any() or add[-1].any() or add[:, 0].any() or add[:, -1].any()
@@ -436,12 +563,13 @@ def walls_sound(before, after):
     return True
 
 
-def style_walls(xy, w, rng, dead_rng=None):
+def style_walls(xy, w, rng, dead_rng=None, bay_rng=None, div_rng=None):
     """(free mask, Grid, info) for the path xy (every 0.1 m) with widths w. Thin walls are cut to lines first, on
     the corridor's own walls, then the bends' outer walls are reshaped around them. With dead_rng, dead ends are added
-    last, from their own generator, so the rest of the track matches its twin without them."""
+    last, from their own generator, so the rest of the track matches its twin without them. bay_rng does the same
+    with bays, div_rng with divider ends."""
     n = len(xy)
-    g = Grid(xy, w, MARGIN if dead_rng is None else DEAD_MARGIN)
+    g = Grid(xy, w, MARGIN if dead_rng is None and bay_rng is None and div_rng is None else DEAD_MARGIN)
     base = corridor(g, xy, w)
     lab = np.full(base.shape, -1, np.int32)
     r, c, v = label_points(g, base, np.arange(n), xy)
@@ -492,6 +620,12 @@ def style_walls(xy, w, rng, dead_rng=None):
     if dead_rng is not None:
         free, lab, depths = add_dead_ends(g, xy, w, free, lab, dead_rng)
         info['dead_ends'] = len(depths)
+    if bay_rng is not None:
+        free, lab, depths = add_dead_ends(g, xy, w, free, lab, bay_rng, 'bay')
+        info['bays'] = len(depths)
+    if div_rng is not None:
+        free, lab, depths = add_divider_ends(g, xy, w, free, lab, div_rng)
+        info['dividers'] = len(depths)
     # clean-up: each pixel takes the majority of its 5 x 5 neighbourhood, which removes one- and two-pixel nicks
     # and spikes (from stamping the corridor's discs and from where lines join walls) but keeps real corners and
     # line walls (3 px and up); kept only if no wall broke
@@ -521,31 +655,37 @@ def write_styled(out_dir, name, xy, w, free, g):
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.environ.get('STYLED_TRACK_CACHE', os.path.join(HERE, 'styled_tracks_cache'))
 DEAD_SEED = {'concave': 15487469, 'hairpin': 32452867}                   # the dead ends' own seeds
-STYLE_SEED = {'concave': 7919, 'hairpin': 104729}                        # wall styles' own seeds, per family
+BAY_SEED = {'concave': 86028121, 'hairpin': 86028157, 'switchback': 86028173}   # the bays' own seeds
+DIV_SEED = {'concave': 49979687, 'hairpin': 49979693}                   # the divider ends' own seeds
+STYLE_SEED = {'concave': 7919, 'hairpin': 104729, 'switchback': 1299709}  # wall styles' own seeds, per family
 
 
-def styled_name(family, i, dead=False):
-    return f'{family}_{"dead" if dead else "styled"}_{i:04d}'
+def styled_name(family, i, dead=False, bay=False, divider=False):
+    return f'{family}_{"dead" if dead else "bay" if bay else "div" if divider else "styled"}_{i:04d}'
 
 
-def build_styled(family, i, dead=False):
-    """(path, widths, free mask, Grid, info) for layout i of a family ('concave' or 'hairpin'), walls restyled, and
-    with dead ends added if `dead`."""
+def build_styled(family, i, dead=False, bay=False, divider=False):
+    """(path, widths, free mask, Grid, info) for layout i of a family ('concave', 'hairpin' or 'switchback'), walls
+    restyled, and with dead ends added if `dead`, bays if `bay`, divider ends if `divider`."""
     if family == 'concave':
         from concave_tracks import build_concave as build
-    else:
+    elif family == 'hairpin':
         from hairpin_tracks import build_hairpin as build
+    else:
+        from switchback_tracks import build_switchback as build
     xy, w, _ = build(i)
     free, g, info = style_walls(xy, w, np.random.default_rng(STYLE_SEED[family] * (i + 1) + 3),
-                                np.random.default_rng(DEAD_SEED[family] * (i + 1) + 5) if dead else None)
+                                np.random.default_rng(DEAD_SEED[family] * (i + 1) + 5) if dead else None,
+                                np.random.default_rng(BAY_SEED[family] * (i + 1) + 7) if bay else None,
+                                np.random.default_rng(DIV_SEED[family] * (i + 1) + 11) if divider else None)
     return xy, w, free, g, info
 
 
-def ensure_styled(family, i, dead=False):
-    name = styled_name(family, i, dead)
+def ensure_styled(family, i, dead=False, bay=False, divider=False):
+    name = styled_name(family, i, dead, bay, divider)
     folder = os.path.join(CACHE, name)
     if not os.path.isfile(os.path.join(folder, f'{name}_centerline.csv')):
-        xy, w, free, g, info = build_styled(family, i, dead)
+        xy, w, free, g, info = build_styled(family, i, dead, bay, divider)
         write_styled(folder, name, xy, w, free, g)
         with open(os.path.join(folder, 'style.txt'), 'w') as f:
             f.write(' '.join(f'{k}={int(v)}' for k, v in info.items()) + '\n')

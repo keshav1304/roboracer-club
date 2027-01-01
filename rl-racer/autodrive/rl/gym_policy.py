@@ -41,15 +41,17 @@ class GymPolicy:
                                  if np.ndim(value) else np.isclose(p[key], value))
             if not same:                              # the file records the rules it was trained with
                 raise ValueError(f'{path} was trained with a different {key} than gym/env/contract.py')
-        self.layers = [(p[f'w{i}'], p[f'b{i}']) for i in (1, 2, 3)]
+        self.actor = C.actor_numpy(p)                 # plain MLP, or run17's convolutional encoder in front
+        self.rule = C.speed_rule_from_env(self.obs_spec['scan_pool'])   # SPEED_RULE set: straight-line speed rule
+        if self.rule is not None:
+            print(f'speed rule on: {self.rule.p}', flush=True)
         self.source = str(p['source'])
 
     def predict(self, obs, deterministic: bool = True):
         if not deterministic:
             raise ValueError('an exported gym policy has no exploration noise; it only runs deterministic')
-        (w1, b1), (w2, b2), (w3, b3) = self.layers
-        h = np.tanh(w2 @ np.tanh(w1 @ obs + b1) + b2)
-        return np.clip(w3 @ h + b3, -1.0, 1.0).astype(np.float32), None
+        a = self.actor(obs)
+        return (a if self.rule is None else self.rule(obs, a)), None
 
 
 class GymPolicyEnv(AutoDriveEnv):

@@ -1,4 +1,12 @@
-# AutoDRIVE RoboRacer PPO
+# AutoDRIVE RoboRacer
+
+**What this folder is for now:** the bridge that runs a gym policy in the AutoDRIVE simulator for testing. `rl/gym_policy.py`, `rl/autodrive_env.py`, `rl/sim_bridge.py`, `rl/track.py` and `rl/eval_ppo.py`, driven by `../gym/benchmark/run_autodrive.sh` (see [../gym/benchmark/README.md](../gym/benchmark/README.md)); `tracks/` has the AutoDRIVE track data.
+
+**The approach below, training PPO directly inside AutoDRIVE (2026-11 to 2026-12-16), was replaced by training in the gym (`../gym/`).** Its code (`launch.bash`, `scripts/`, `docker/`, `rl/train_ppo.py` and its vector env, the stage 2 model) was removed on 2026-12-31 and is on `main` up to commit 4329338. This page and `docs/` describe it.
+
+---
+
+# The old approach: PPO in AutoDRIVE
 
 Trains a PPO driving policy in the real **AutoDRIVE Simulator** (RoboRacer, ICRA 2026 compete build).
 The simulators run on Windows. The trainer runs in a Docker container that uses the GPU. Each
@@ -43,8 +51,8 @@ PYTHONPATH=rl python rl/eval_ppo.py --model models/ppo_20261215_183014/final.zip
     --device cpu --track none --throttle-range 0.03 0.10 --episodes 5 --laps 10
 ```
 
-Keep `--throttle-range 0.03 0.10`. Without it the throttle is scaled wrongly for this model. The Python packages are
-in [docker/Dockerfile](docker/Dockerfile).
+Keep `--throttle-range 0.03 0.10`. Without it the throttle is scaled wrongly for this model. The Python packages were
+in `docker/Dockerfile` (removed; on `main` up to 4329338).
 
 
 ## Three Models
