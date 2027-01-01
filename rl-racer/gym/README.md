@@ -48,13 +48,43 @@ pip install -r rl-racer/gym/requirements.txt
 cd rl-racer/gym/env && python test_v2.py              # should end with "all checks passed"
 ```
 
-The gym uses f1tenth_gym only for its LiDAR. Training runs on the CPU (see the to-do list below), except the convolutional policies (run17, run18, run21b), whose networks train on the Mac's GPU (`--device mps`).
+The gym uses f1tenth_gym only for its LiDAR.
+
+## Training: which trainer on which machine
+
+`train/train_gpu.py` is the entry point on every machine. With `--device auto` (the default) it picks the fastest path
+there is and prints which one it took:
+
+| Machine | What it runs | Setup beyond the above |
+|---|---|---|
+| Mac with Apple silicon (the default here) | the batched GPU gym on the Mac's GPU (Metal, `env/gpu/`), PPO on `mps` | none (torch with MPS; no Warp) |
+| NVIDIA GPU (Linux or Windows) | the batched GPU gym in NVIDIA Warp kernels, PPO on `cuda` (TF32 off) | `pip install warp-lang==1.12.1` |
+| anything else (no GPU, or CUDA without Warp) | the CPU gym: it hands over to `train/train.py` with the same flags (network on `cuda` if there is one, else `cpu`) | none |
+
+```bash
+# Mac (Apple GPU): run18's recipe, 30M steps (train/notes/run18.md)
+python train/train_gpu.py --name myrun --recipe run18
+# NVIDIA machine
+pip install warp-lang==1.12.1
+python train/train_gpu.py --name myrun --recipe run18 --device cuda
+# anything else: the CPU gym (the same as train/train.py with run18's flags; hours on a laptop)
+python train/train_gpu.py --name myrun --recipe run18 --device cpu
+# a fine-tune like run24b: run18's final weights, a constant 1e-5 for 10M steps
+python train/train_gpu.py --name myft --recipe finetune --resume train/runs/run18_s0/final.zip
+```
+
+Every flag of `train.py` means the same in `train_gpu.py` (a `--recipe` only fills in defaults). It writes the same
+checkpoints (Stable-Baselines3 zips, `ema_*.zip`, `final.zip`, `ema_final.zip`, `vecnormalize.pkl`, `cfg.json`), so
+`export_policy.py`, `evaluate_bank.py` and the AutoDRIVE bridge take them unchanged. The judge stays the CPU gym
+(`evaluate_bank.py`) and AutoDRIVE. What the GPU trainer changes (512 cars x 48 steps per update instead of 12 workers
+x 2,048) and how it was checked against run18 are in [env/gpu/README.md](env/gpu/README.md). On this Mac it waits
+between updates while an AutoDRIVE test (`run_autodrive.sh`) runs.
 
 ## Quick start
 
 ```bash
 cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
-cd ..                                                # train: run18 (train/notes/run18.md), then the run21b fine-tune (train/notes/run21b.md)
+cd ..                                                # train: see "Training" above (train/train_gpu.py)
 SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' python train/evaluate_bank.py policies/rl_policy_run21b_ema.npz --groups val,hard,val_concave_divv,val_hairpin_divv
 ```
 
@@ -62,19 +92,10 @@ Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).
 
 ## To do
 
-- **Run the simulator on the GPU (Apple MPS or NVIDIA CUDA), so thousands of cars train in parallel.** Today every car
-  is stepped one at a time on a CPU core: a 50M-step run takes about 2.5 h on an M3 Pro at about 5,900 steps/s.
-  A prototype on 2026-12-18 ported the twin physics (all 200 sub-steps of a control step in one GPU thread per car),
-  the LiDAR (one GPU thread per beam) and the 216 bins to two hand-written Metal kernels. On the M3 Pro's GPU it ran
-  0.3M (1,024 cars) to 2.1M (65,536 cars) car-steps/s, matching the CPU physics to 0.15 mm over 2 s and the LiDAR bins
-  to a median of 0 cm. Plain PyTorch ops were no faster than the CPU (one GPU launch per operation, 200 sub-steps),
-  and `torch.compile` failed on MPS, so the kernels have to be written by hand (Metal for the Mac, CUDA or
-  NVIDIA Warp for a cloud GPU). Still to do:
-  - the rest of the env on the GPU: the empirical model (30 % of episodes), randomised physics, command delays and late
-    steps, progress along the centre line, rewards and crashes, episode resets with random and corner starts, the
-    teacher's line, and loading the whole track bank into GPU memory;
-  - PPO on the GPU with its own rollout loop (the learner then sets the pace: about 1.0-1.45M samples/s per epoch on
-    MPS for our network, so roughly 10-15x faster training overall on the Mac);
-  - retuning PPO for thousands of envs (shorter rollouts per env, bigger batches), then checking the result matches
-    run11's recipe on the CPU.
+- **GPU training: done (2027-01-01), next steps.** The gym runs batched on the GPU (`env/gpu/`: Metal on a Mac, NVIDIA
+  Warp on CUDA) and `train/train_gpu.py` trains run18's recipe on it: on the M3 Pro 30M steps in 107 min (run18 on the
+  CPU trainer: 273 min), and the result, run25_gpu, scores 1011.3 clean per repeat in the gym against run18's 985.3
+  (final weights; paired p 3e-5), laps 1.009 x run18's ([env/gpu/README.md](env/gpu/README.md), Stage 3). Still to
+  do: run25_gpu in AutoDRIVE; a fine-tune on the GPU; a second seed; a faster PPO update on `mps` (it is three
+  quarters of the time); the trainer on CUDA (not run yet).
 

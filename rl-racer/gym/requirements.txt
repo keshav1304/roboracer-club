@@ -11,3 +11,6 @@ yamldataclassconfig>=1.5,<2
 requests>=2.31
 stable-baselines3>=2.3,<3
 tensorboard>=2.15
+# optional, NVIDIA GPUs only: the batched GPU gym's Warp kernels (train/train_gpu.py --device cuda). Not needed on a
+# Mac (the Apple GPU path is Metal through torch) or for the CPU gym.
+# warp-lang==1.12.1

@@ -22,7 +22,13 @@ Update (2027-01-01, afternoon): two GPUs have now run it.
   runs at 663,000-681,000 car-steps/s at 16,384 cars with labels (331,000-346,000 at 4,096), about 0.85x the 4070
   Ti at 16,384 and on par at 4,096. See [the Metal results](#results-on-metal-apple-m3-pro-gpu-2027-01-01).
 
-Stage 3 (PPO on the GPU) is not started. See [Next steps](#next-steps).
+Update (2027-01-01, evening): **Stage 3, PPO on the GPU** (`train/train_gpu.py`, one entry point for every machine:
+the Metal env on a Mac, the Warp env on an NVIDIA GPU, else the CPU gym's `train.py`). Pass marks (a) unit checks
+against SB3 and the existing tools and (b) a 5M run18-recipe run whose learning curve tracks run18's: **both pass**;
+it trains at about 5,500-6,000 steps/s on the M3 Pro (run18's CPU trainer: about 1,450-1,600). (c) the full 30M
+run18-recipe run on `mps` (`run25_gpu`, 107 min in all against run18's 273): its final weights score **1011.3**
+clean per repeat in the gym against run18's 985.3 (+26.0, McNemar p 3e-5), laps 1.009 x run18's; its weight average
+983.7 (a tie, p 0.84). See [Stage 3](#stage-3-ppo-on-the-gpu-traintrain_gpupy-2027-01-01).
 
 ## What is here
 
@@ -37,6 +43,8 @@ Stage 3 (PPO on the GPU) is not started. See [Next steps](#next-steps).
 | `test_gpu.py` | Stage 1 checks and throughput, writes `results/stage1_<device>.md`. |
 | `test_env.py` | Stage 2 test (a): CPU envs and one batched env in lockstep, step for step. |
 | `bench_env.py` | Whole-env throughput: batched env against one `RaceEnvV2` process. |
+| `test_trainer.py` | Stage 3 pass mark (a): `train/train_gpu.py`'s GAE, reward normalisation and PPO update against SB3's, resuming run18, and (`--smoke mps`) a tiny training run through `export_policy.py`, `evaluate_bank.py`, train.py's loader and `--stop-file` / `--continue`. |
+| `compare_curve.py` | Stage 3 pass mark (b): a GPU run's learning curve against run18's train.py log, bin by bin (the mark is in its docstring). |
 
 ### How it matches the CPU exactly where it matters
 
@@ -446,7 +454,7 @@ still only estimated (below), and on this 18 GB Mac it shares memory with everyt
   count, where the CPU's float64 sums would vary it with k (a float32 draw hits one with probability about 1e-7).
   `info['lap_time']` can be 1 ms off at half-millisecond ties (use `lap_k0` / `sim_k`, as the scripts do). The
   whole env's torch bookkeeping, not the kernels, sets the speed on `mps` (see the throughput profile).
-- **Stage 3 (PPO on the GPU)**: not started. What it needs is listed below.
+- **Stage 3 (PPO on the GPU)**: see its section for what was and was not verified.
 - Not ported (run18 doesn't use them): `grip_shield`, `focus_track`, practice and family weights, and
   `SPEED_RULE_TRAIN` (main's optional straight-line speed rule inside the env, 2026-12-31; run22 used it).
 - Resets draw from pools of 1,024 precomputed starts per track (`GpuBank(pool_size=...)`), not fresh draws. Same
@@ -463,43 +471,132 @@ still only estimated (below), and on this 18 GB Mac it shares memory with everyt
   teachers and traps takes CPU time once per run (teacher lines are cached on disk by `track_bank/precompute.py`; the
   traps and the fork-slowing caps are not).
 
+## Stage 3: PPO on the GPU (`train/train_gpu.py`, 2027-01-01)
+
+### What it is
+
+`train/train_gpu.py` is train.py's recipe around `BatchRaceEnv`: the rollout buffer, GAE and the PPO update on the
+device, the SB3 model object kept only for the policy, its Adam optimizer and the counters, so every checkpoint is an
+SB3 zip as before. Every train.py flag means the same; `--recipe run18` / `--recipe finetune` fill in run18's flags
+(train/notes/run18.md) or a run24b-style fine-tune (1e-5 constant, 10M, thr_rate 0.5 / steer_rate 1.0, seed 3; needs
+`--resume`). Pieces, each as train.py does it and in the order its callbacks run within an update: behaviour cloning
+(1.2M teacher steps at 0.85 speed with 0.15 action noise, 30 epochs, then log_std -1), the shaping schedule, the
+learning-rate schedules (`--lr-hold` / `--lr-end` as `LRHold`, counted from where the run starts, also on `--resume`),
+`Imitate` (weight 1.0 near dead ends, steering and throttle) and `TrapAux` (BCE, pos_weight 5) on the last rollout's
+labelled steps (masked by `~done`) with PPO's optimizer, the std floor (0.11, clamp after every update), EMA (0.995 per
+update, from the loaded weights on `--resume`), SB3 PPO's update (clip 0.2, 10 epochs, minibatch 4,096, target_kl
+0.03 with SB3's early stop, no entropy bonus, vf_coef 0.5, max_grad_norm 0.5, advantages normalised per minibatch),
+SB3's bootstrap on truncation (reward + 0.995 V(terminal obs) for cars cut off by the 150-step or 3-lap limit),
+reward normalisation (VecNormalize on rewards only, on the device; saved as SB3's own `vecnormalize.pkl`, and loaded
+from the resumed run's), checkpoints (`ckpt_*`, `ema_*` every 5M, `best_icra`, `bc`, `final`, `ema_final`,
+`cfg.json`), the ICRA evaluation every 1M on the CPU env, `--stop-at`, `--stop-file` (saves `interrupted.zip` plus
+`trainer_state.json`; `--continue <run folder>` carries on with the same schedules). TF32 is off on CUDA. Logs: SB3's
+console tables, `<run>/log/progress.csv` and TensorBoard (`<run>/log`).
+
+**Design choice, batch: 512 cars x 48 steps = 24,576 samples per update**, run18's 12 workers x 2,048. Keeping the
+update's size keeps everything that is counted per update the same per step: 1,221 updates in 30M, EMA 0.995 per
+update (about the last 5M steps), 60 minibatches per update, the KL limit, the schedules. What changes is the horizon
+per car: 48 steps (2.4 s) instead of 2,048 (102 s), so GAE bootstraps from the value at the cut more often
+(lambda 0.95 x gamma 0.995 weighs about the next 20 steps). 512 rather than 1,024 cars x 24 steps for the longer
+horizon; on `mps` the rollout is 0.6 s of the 4.1 s an update takes, so more cars would buy little (below). Tracks:
+one env over the whole 1,200-entry bank (each reset picks any entry; train.py's workers pick from their own 100, the
+same distribution overall). `--cars` and `--car-steps` change it.
+
+**Fallback by device** (`--device auto`, the default; it prints the path it took):
+
+| machine | path |
+|---|---|
+| torch sees MPS (Apple GPU) | the Metal env + PPO on `mps`. Warp not needed (checked: the training env `envs/rl` has no Warp) |
+| torch sees CUDA and `import warp` works | the Warp env + PPO on `cuda:0`, TF32 off |
+| CUDA but no Warp | `train.py` (the CPU gym, 12 workers by default), network on `cuda` |
+| neither | `train.py`, network on `cpu` |
+
+`--device mps`, `cuda[:N]` force the GPU path (and stop with a message if it is not there); `--device cpu` forces
+train.py. The hand-over passes every shared flag explicitly (a `--recipe` expanded), so train.py runs the same recipe.
+CUDA has not been run with the trainer (no NVIDIA GPU here).
+
+**Pause rule of this Mac:** between updates (and before the bank load and PPO start) the trainer checks for a process
+running the AutoDRIVE test script (`--pause-for`, a regex on `pgrep -f`; default: `bash ... run_autodrive.sh`) and
+waits while one runs, with no GPU work. It ignores its own parent processes, whose command lines may mention the name.
+
+### Pass mark (a): unit checks (`env/gpu/test_trainer.py`, all pass)
+
+| check | result |
+|---|---|
+| GAE and returns vs SB3's `RolloutBuffer.compute_returns_and_advantage` (64 x 16 random steps, episode starts, last dones) | identical (max diff 0) |
+| reward normalisation vs SB3's `VecNormalize` (500 steps x 8 cars, float64 and float32) | max relative diff 4.8e-7; our `vecnormalize.pkl` loads in `VecNormalize.load` and back, exact |
+| one PPO update vs SB3's `PPO.train` (run18's network, 1,024 samples, 10 epochs, one minibatch each so shuffling cannot matter) | weights moved up to 2.7e-3, ours vs SB3 max diff 4.2e-7; approx_kl 0.0011 both |
+| `--resume run18_s0/final.zip` on `mps` | weights and Adam state identical to `PPO.load`, 30,007,296 steps carried; actions on 1,600 observations (1,344 from the batched env) vs `policies/rl_policy_run18_s0.npz`: max diff 1.7e-6; reward statistics equal to run18's `vecnormalize.pkl` |
+| smoke run on `mps` (32 tracks, 128 cars, 3 updates, run18 recipe) | writes `final`, `ema_final`, `bc`, `best_icra`, `ckpt_*`, `ema_*`, `vecnormalize.pkl`, `cfg.json`, `icra_eval.jsonl` |
+| its checkpoints in the existing tools | `export_policy.py` exports `ema_final.zip` (its own check: numpy actor matches SB3); `evaluate_bank.py` drives `final.zip` and the `.npz`; train.py's `PPO.load` with a CPU VecEnv and `VecNormalize.load` take it (n_steps 2,048, batch 4,096 stored, so a CPU `--resume` trains as run18 did) |
+| `--stop-file`, then `--continue` | exit 3 with `interrupted.zip` + state, then carried on to the target step count |
+
+### Pass mark (b): a 5M run18-recipe run on `mps` against run18 (pass)
+
+`run25_gpu_short`: `--recipe run18 --stop-at 5000000` (run18's 30M schedules, stopped at 5M; 2027-01-01 17:30-17:59,
+nothing else running). Reference: run18's own train.py log (`train/runs/logs/run18/run18_s0.log`). Its trial B
+(`run18b_s0`, the same recipe and seed) is not a second reference: CPU training with a seed is deterministic, and its
+log equals run18's value for value up to 10M. The mark (`compare_curve.py`, fixed before the run logged its first
+update): in every 0.5M bin from 1M to 5M, ep_rew_mean within max(15, 10 %) of run18's, or inside run18's range over
+the neighbouring bins widened by that margin; ep_len_mean likewise with 10 %. **Pass on every bin**, and every bin is
+also within the margin of run18's same bin:
+
+| steps | ep_rew_mean run18 / GPU | ep_len_mean run18 / GPU | std run18 / GPU | imitation mse near dead ends | trap head recall | approx_kl |
+|---|---|---|---|---|---|---|
+| 0.5-1.0M | -154.7 / -139.8 | 79.1 / 82.8 | 0.266 / 0.257 | 0.199 / 0.210 | 0.61 / 0.59 | 0.022 / 0.023 |
+| 1.0-1.5M | -97.5 / -103.5 | 95.3 / 94.4 | 0.222 / 0.212 | 0.179 / 0.188 | 0.73 / 0.71 | 0.026 / 0.027 |
+| 2.0-2.5M | -17.9 / -18.1 | 116.9 / 116.3 | 0.155 / 0.144 | 0.164 / 0.160 | 0.77 / 0.78 | 0.036 / 0.038 |
+| 3.0-3.5M | 10.7 / 16.5 | 121.2 / 123.4 | 0.123 / 0.118 | 0.146 / 0.151 | 0.80 / 0.80 | 0.043 / 0.042 |
+| 4.0-4.5M | 19.7 / 15.6 | 123.2 / 121.6 | 0.115 / 0.110 | 0.138 / 0.142 | 0.82 / 0.81 | 0.044 / 0.043 |
+| 4.5-5.0M | 24.3 / 20.5 | 124.0 / 122.5 | 0.111 / 0.110 | 0.130 / 0.138 | 0.83 / 0.82 | 0.042 / 0.043 |
+
+(Full table: `train/runs/analysis/gpu_gym/stage3/b_curve.txt`.) Behaviour cloning ended as run18's did: action mse
+0.0302 (run18 0.0296), value loss 0.567 (0.577), 0.172 episode ends per second of the teacher's driving (0.175).
+The GPU run's explained variance runs a little higher (0.40-0.42 against 0.37-0.40 from 2M), the std about 0.005
+lower until the floor. Two things differ: SB3's ep_rew_mean is over the last 100 episodes, ours over each rollout's
+(about 300 episodes); and the ICRA evaluation (one deterministic 3-lap drive per model, noisy: run18 itself crashed on
+the twin model at 17 of its 20 evaluations from 5M to 24M) finished 3 laps on the empirical model at 3M and 5M and
+none on the twin model by 5M, where run18 finished both at 1M and 2M and the empirical model at 3M and 4M. Not judged.
+
+**Real training speed** (env + PPO on the one GPU, 2027-01-01 17:45-17:59, nothing else running): **about 6,000
+steps/s** (6,056 over the last update of the 5M run, counting BC's 12 min and the 16 min of setup out), against
+about 1,450-1,600 for run18's CPU trainer. Per update: rollout 0.60 s (24,576 car-steps with the policy, about 41k
+car-steps/s), PPO update 3.0 s (60 minibatches of 4,096, about 50 ms each), imitation and trap head about 0.45 s. So on
+`mps` the learner sets the pace, not the env. Startup: 62 s to load the 1,200 tracks (10 processes), 147 s to pack the
+bank and draw its start pools, then behaviour cloning 12 min (17 s of driving, 11.7 min of its 30 epochs, batch 512).
+Memory: 1.7 GB resident for the trainer process on this 18 GB Mac.
+
+### Pass mark (c): run25_gpu, run18's recipe for 30M on `mps` (2027-01-01 17:59-19:52)
+
+`--recipe run18`, seed 0, nothing else running. 16 min of setup and behaviour cloning, then 30M steps in 90.9 min
+(5,500 steps/s over the run, 5,500-6,200 as it went): 107 min in all, against run18's 273 min on the CPU trainer. Its
+first 5M are the b run's to the last digit (the same ICRA evaluations and logs: on `mps` a seeded run repeats). The
+curve stays with run18's to 30M (`compare_curve.py --upto 30100000 --bin 2500000`: every bin within the mark;
+`train/runs/analysis/gpu_gym/stage3/c_curve.txt`): ep_rew_mean 99.5 / 103.0 (run18 / GPU) at 27.5-30M, ep_len_mean
+138.1 / 138.6, std 0.114 / 0.112. ICRA at 30M: both models 3 laps, flying 12.70 / 12.65 s (run18 at 30M: twin crashed
+after 2 laps, empirical 12.80 s).
+
+Gym score, `train/runs/analysis/speed_floor/sweep.py run <name> off --jitter 3 --procs 11` (evaluate_bank.py's
+drives, repeat j the same drive as run18's rows), paired with `noise/paired.py` (exact McNemar on the runs clean in
+one and not the other; gym noise sd of a difference about 5, so |diff| < 10 is a tie):
+
+| | validation (520) | hard (40) | dead ends, seeable (160) | divider ends, seeable (100) | total (1,080) | laps vs run18 | vs run18 | p |
+|---|---|---|---|---|---|---|---|---|
+| run18 (`run18_s0/final.zip`, CPU trainer) | 507.7 | 32.0 | 134.0 | 94.0 | 985.3 | 1 | | |
+| **run25_gpu final** | **509.7** | **34.0** | **147.3** | **94.3** | **1011.3** | 1.009 | **+26.0** (210 vs 132 runs) | **3e-5** |
+| run25_gpu ema_final | 499.7 | 34.0 | 137.0 | 93.7 | 983.7 | 1.024 | -1.7 (202 vs 207) | 0.84 |
+
+Crashes of final: 143 slides, 63 walls (of 3,240 drives); ema_final 214 / 75. For scale (rule off): run21b 992.3
+(final vs it +19.0, p 0.002), run24b's weight average 1008.0 (+3.3, p 0.60). **Pass:** the GPU-trained run18 recipe is
+at least as good as run18 in the gym: its final weights better beyond noise, its average a tie. Said plainly: this
+compares two policies, one training seed each; how much of the +26 is the recipe on the GPU rather than this seed is
+not known (run18's own weight average was behind its final weights too, 957). Laps are 0.9 % slower than run18's
+(final) and 2.4 % (average); neither was tested in AutoDRIVE.
+
 ## Next steps
 
-1. Stage 3, below. It can be developed and tried on this Mac with `--device mps` (run24-size runs need the Mac to
-   itself: the GPU is shared with training and AutoDRIVE).
-2. On the next CUDA run, re-run `test_env.py` (the teacher near-tie fix) with the current branch.
-
-## What Stage 3 needs (`train/train_gpu.py`, not started)
-
-run18's recipe is `train/train.py` with SB3's PPO over 12 CPU workers (command in `train/notes/run18.md`). A GPU
-trainer has to rebuild each piece around `BatchRaceEnv` without SB3's VecEnv:
-
-- TF32: on CUDA, cuDNN's TF32 convolutions made the batched actor differ from `contract.actor_numpy` by 1.8e-3 (9.7e-7
-  with TF32 off, same score; main session, RTX 4070 Ti). A GPU trainer should set
-  `torch.backends.cudnn.allow_tf32 = False` and `torch.backends.cuda.matmul.allow_tf32 = False`, or accept TF32
-  knowingly (the judge stays the CPU's float64 `evaluate_bank.py`).
-- The policy: SB3's `ActorCriticPolicy` with `scan_net.ScanConv` ('large', shared by actor and critic), `net_arch`
-  [256, 256], `log_std_init` -0.5, so checkpoints stay SB3 zips and `export_policy.py`, `evaluate_bank.py` and the
-  AutoDRIVE bridge work unchanged. `model.obs_spec` saved with it.
-- The rollout loop (cleanrl style): buffer on the device, [n_steps, cars], GAE with gamma 0.995 and lambda 0.95, and
-  SB3's bootstrap on truncation (the value of `info['terminal_obs']` for cars truncated at 150 steps or 3 laps).
-  run18 collects 12 x 2048 = 24,576 steps per update; the same on the GPU is for example 1,024 cars x 24 steps, a
-  much shorter horizon per car (Stage 4 retunes it). PPO: clip 0.2, 10 epochs, batch 4,096, target_kl 0.03, no
-  entropy bonus, the learning rate held for the first 20 % then a cosine to 0.02 x (`LRHold`), `max_grad_norm`.
-- Reward normalisation (`--norm-reward`: VecNormalize on rewards only, a running return variance) on the device.
-- Behaviour cloning first (`behaviour_cloning`: 1.2M teacher steps at 0.85 speed with 0.15 action noise, actor to the
-  teacher's action and critic to the returns); `expert_action` is batched already.
-- The shaping schedule (2.0 down to 0 by 18M, `Schedule` / `set_shaping`).
-- `Imitate` (`--imitate 0 --imitate-dead 1.0 --imitate-throttle`: one supervised pass after each update, weight 1.0
-  near dead ends, steering and throttle) from `info['teacher_action']` / `info['near_dead']`, and `TrapAux`
-  (`--trap-aux 1.0`, the encoder's trap head, BCE with pos_weight 5) from `info['trap_dirs']`, both masked by
-  `~done`.
-- `StdFloor` (0.11, clamp log_std after every update), `EMA` (0.995 per update, saved with every checkpoint),
-  checkpoints every 5M, the ICRA evaluation (`evaluate_icra`, on the CPU env), logging of episode returns, lengths,
-  crash kinds and laps from `info`.
-- The bank: `gpu_bank.train_entries()` (the 1,200 entries train.py deals out to its workers) with run18's
-  `--cfg` (see `train/notes/run18.md`) and `dead_seconds` (2.0, 4.0), `TEACHER_TURN_CAP=0`, `TEACHER_FORK_SLOW=0.6`.
-- The judge stays the CPU: a GPU-trained policy is scored by `evaluate_bank.py` (and the AutoDRIVE tests), not by
-  `score_bank.py`. The plan sets no pass mark for Stage 3; a fair first check is a GPU run of run18's recipe to 10M
-  steps scored against run18's CPU training at 10M (`train/notes/run18.md`, trial B).
-
+1. run25_gpu final in AutoDRIVE (the judge), and a run24b-style fine-tune on the GPU (`--recipe finetune --resume
+   ...`), from run18 or from run25_gpu. A second GPU seed would say how much of run25_gpu's +26 is the seed.
+2. Faster on `mps`: the PPO update is 74 % of an update's time (about 50 ms per 4,096 minibatch for the conv encoder);
+   behaviour cloning is 12 minutes of small (512) minibatches.
+3. On the next CUDA run, re-run `test_env.py` (the teacher near-tie fix) and the trainer's `test_trainer.py --smoke cuda:0`.
