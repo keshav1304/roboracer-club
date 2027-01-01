@@ -83,9 +83,9 @@ unset, the policy drives alone. `deploy/rl_deploy_node_v2.py` does not apply it 
 Putting the rule inside training did not work (run22, `SPEED_RULE_TRAIN`). The policy learned to brake earlier to
 make up for it. It ended up slower than run18 + rule, and failed 3 of 27 in AutoDRIVE.
 
-## Why the low fixed learning rate probably helped (hypothesis, not yet tested)
+## Why the fine-tune helped
 
-The fine-tunes, rule off (gym; CDC-TF 2025 in AutoDRIVE, 3 attempts):
+The fine-tunes, rule off (gym; CDC-TF 2025 in AutoDRIVE, 3 attempts of 10 laps):
 
 | Fine-tune of run18 | One change | Total clean | Laps vs run18 | CDC-TF 2025 |
 |---|---|---|---|---|
@@ -93,27 +93,39 @@ The fine-tunes, rule off (gym; CDC-TF 2025 in AutoDRIVE, 3 attempts):
 | run21b | step-to-step penalties | 992.3 | 1.015 | 3 of 3 |
 | run21d | more room in corners | 979.3 | 1.010 | 3 of 3 |
 | run21e | run21d's change, 8M steps | 980.7 | 1.010 | 3 of 3 |
-| run18 | | 985.3 | 1.000 | about 1 in 4 crashes |
+| run18 | | 985.3 | 1.000 | 0 of 3 (2026-12-31; 2 of 3 on 2026-12-28) |
 
 The control did as well as the others, so the gain comes from the fine-tune itself, not from any run's one change.
-Three explanations fit, roughly in order of likelihood:
 
-1. **Small, steady steps plus averaging.** By its end run18 learned at only 6e-6, so its weights were nearly
-   fixed wherever they stopped. At 3e-5 they keep moving a little around that point, and the weight average
-   (EMA 0.995, over roughly the last 200 of the fine-tune's ~245 updates) averages that movement out. This is
-   the same idea as stochastic weight averaging. A constant small learning rate plus a weight average tends
-   to land on a broader, flatter solution, where small differences in the input change the driving less. The
-   CDC-TF crash is that kind of difference: crashing passes are only 3 cm further inside and 0.2 m/s slower than
-   clean ones. There is one more difference: the old run18 file is its final weights, while each run21 file is a
-   weight average.
-2. **More practice at the failure.** The new seed brings 6M steps of fresh tracks and starts, and 30 % of starts
-   are at divider tips. Each step there gives the policy more experience of the exact spot where it fails.
-3. **Settling the value estimate.** With the learning rate near zero, the critic stopped adjusting. A few
-   million steps of learning again let it catch up with the policy, which makes the policy's updates less noisy.
+**Tested on 2027-01-01: the extra training is the fix, not the weight averaging.** Each training run keeps a running
+average of its weights (EMA 0.995, about the last 200 updates), and the run21 files are that average while the
+run18 file is its raw final weights. So averaging alone could have been the difference. Two AutoDRIVE tests on
+CDC-TF 2025, rule off, 3 attempts of 10 laps (`train/runs/analysis/README.md`, "Weight-averaging test"):
 
-A test that separates 1 from 2, with no training needed: drive run18's own weight average
-(`train/runs/run18_s0/ema_final.zip`) on CDC-TF. If it drives clean too, the averaging is the cause, not the
-extra steps.
+| Weights | Clean | Where it failed |
+|---|---|---|
+| run18, raw final | 0 of 3 (crashed after 1, 8 and 2 laps) | bottom divider tip, all 3 |
+| run18, weight average | 0 of 3 (crashed after 1, 1 and 6 laps) | bottom divider tip, all 3 |
+| run21b, raw final | 3 of 3 (best lap 10.65 s) | |
+| run21b, weight average (the policy file) | 3 of 3 (best lap 10.35 s) | |
+
+run18's average is as far from its raw weights (1.4 % of their size) as the fine-tunes are (1.1 %), yet it drives
+the same line into the same tip. The fine-tune's raw weights are clean without any averaging. So the 6M steps of
+training changed how the policy takes that hairpin; smoothing run18's own weights did not. Averaging may still add a
+little speed (best lap 10.35 against 10.65 s), but 3 attempts is too few to be sure.
+
+Two explanations remain, not yet separated:
+
+1. **Learning again, at a rate that suits the finish.** run18's learning rate falls from 3e-4 to 6e-6 by its end, so
+   its last updates barely changed anything. The fine-tune's fixed 3e-5 is large enough to keep learning but 10 times
+   below run18's peak, so the updates are small and steady. The value estimate also catches up with the policy,
+   which makes the policy's updates less noisy.
+2. **More practice at the failure.** The new seed brings 6M steps of fresh tracks and starts. As in run18, 30 % of
+   random starts (`tip_share` 0.3) begin just before one of the track's slowest corners, such as the pointed tips of
+   hairpins, so those 6M steps include a lot of practice at the kind of spot where it fails.
+
+A test that separates them: the same 6M fine-tune from run18 at 3e-5 with those starts off (`tip_share` 0). If it
+still drives CDC-TF clean, the learning rate is the cause; if not, the practice at hard corners is.
 
 ## Do more steps help more?
 
@@ -124,6 +136,5 @@ Not on the evidence so far. The gain comes within the first 6M steps and then fl
 - run20: 15M more steps at a constant low rate after its 30M took it from 948.7 to 934.7 total.
 - run20a: 20M more steps with the learning rate reset higher dropped sharply mid-run and never got back.
 
-This fits explanation 1: once the average covers the movement around the solution, more steps add nothing. Only
-one seed has been tried for each length. A longer fine-tune with a lower rate (for example 1e-5 for 10M) is
+Only one seed has been tried for each length. A longer fine-tune with a lower rate (for example 1e-5 for 10M) is
 untested.
