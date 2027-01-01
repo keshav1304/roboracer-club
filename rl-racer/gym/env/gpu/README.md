@@ -1,7 +1,8 @@
-# GPU gym (NVIDIA Warp)
+# GPU gym (NVIDIA Warp; Metal on Apple GPUs)
 
-A batched version of the gym for training on a GPU: the physics and the LiDAR are Warp kernels, everything else is
-torch tensor code over all cars. The CPU gym (`../race_env_v2.py`, `../vehicle.py`) stays the reference and the
+A batched version of the gym for training on a GPU: the physics and the LiDAR are Warp kernels (CUDA, or Warp's CPU
+device), or the same kernels in Metal on an Apple GPU (device `mps`, through PyTorch MPS); everything else is torch
+tensor code over all cars. The CPU gym (`../race_env_v2.py`, `../vehicle.py`) stays the reference and the
 judge: scoring, pick rules and AutoDRIVE tests do not change. The plan is in
 [../../GPU_GYM_PLAN_WARP.md](../../GPU_GYM_PLAN_WARP.md).
 
@@ -9,14 +10,27 @@ Status (2027-01-01): Stage 1 (kernels) and Stage 2 (the batched env, with run18'
 slowing and the teacher / trap labels) are done and pass both Stage 2 tests against the CPU on Warp's CPU device, on
 an M3 Pro: (a) step for step against RaceEnvV2, (b) run18's policy scores as on evaluate_bank.py: 985.3, 977.0 and
 977.7 clean per repeat over three batched seeds, against 985.3 (evaluate_bank.py, CPU env seed 7) and 977.3 (the
-same with seed 8); lap ratios within 0.3 %. **Nothing has run on CUDA yet**, so there are no GPU speed numbers. Stage 3 (PPO on the GPU) is not started. See [Next steps](#next-steps).
+same with seed 8); lap ratios within 0.3 %.
+
+Update (2027-01-01, afternoon): two GPUs have now run it.
+- **CUDA** (the main session, RTX 4070 Ti, code at c536c9b; logs in `train/runs/analysis/gpu_gym/cuda_4070ti/`):
+  Stage 1 and `test_env.py --long` pass, run18 scores 981.7 per repeat (in 58 s), the whole env runs at 783,000
+  car-steps/s at 16,384 cars. `test_env.py` failed one check (teacher action, 98.9 % within 1e-3, mark 99 %): a
+  rounding near-tie in the batched teacher, fixed since, see [the teacher near-tie](#the-teacher-near-tie-cuda-and-mps).
+- **Metal** (this Mac's M3 Pro GPU, `--device mps`, new `metal_kernels.py`): every Stage 1 and Stage 2 mark passes
+  against the CPU, run18 scores 979.0 / 979.7 / 979.3 per repeat over three seeds (3 min each), and the whole env
+  runs at 663,000-681,000 car-steps/s at 16,384 cars with labels (331,000-346,000 at 4,096), about 0.85x the 4070
+  Ti at 16,384 and on par at 4,096. See [the Metal results](#results-on-metal-apple-m3-pro-gpu-2027-01-01).
+
+Stage 3 (PPO on the GPU) is not started. See [Next steps](#next-steps).
 
 ## What is here
 
 | file | what it is |
 |---|---|
+| `metal_kernels.py` | The same four kernels in Metal (Metal Shading Language source, compiled with `torch.mps.compile_shader`), one car / beam / bin per thread, on torch tensors on `mps`: `physics_step` (line by line as `kernels.py`), `lidar_scan` (float32; the beam's float64 table index in float32-pair arithmetic), `pool_scan` (PCG hash + Box-Muller noise), `trap_dirs` (float32). Plus `step_counts` / `delay_counts` (the integer timing) and a compiler self-check. See [the Metal backend](#the-metal-backend-device-mps). |
 | `kernels.py` | Warp kernels. `physics_step`: `vehicle.simulate` for one car per thread, both models (twin, empirical), the steering port, slide/spin outputs, the wall check every 40 sub-steps, run as the env runs it (to the observation time, snapshot, then the rest of the control step). `lidar_scan`: `ScanSimulator2D.scan` (f1tenth_gym bdaec14), one beam per thread. `lidar_scan64`: the same in float64. `pool_scan`: the env's LiDAR noise and dropout, then `contract.preprocess_scan` / `preprocess_scan_min` (108 + 108 bins). `trap_dirs`: `race_env_v2.trap_directions` (run17's trap labels), one bin per thread. |
-| `sim.py` | Host side. `TrackPack` (all tracks' grids in flat arrays), `BatchPhysics` (numpy bookkeeping, Stage 1 tests), `TorchPhysics` (the same on device tensors, no host copies), `BatchLidar`, and the exact timing (`time_table`). |
+| `sim.py` | Host side. `TrackPack` (all tracks' grids in flat arrays), `BatchPhysics` (numpy bookkeeping, Stage 1 tests), `TorchPhysics` (the same on device tensors, no host copies), `BatchLidar`, and the exact timing (`time_table`). The backend is picked by device (`is_mps`): Warp for `cpu` / `cuda:N`, Metal for `mps` (`MetalTorchPhysics`, `_Timing`: the same interface with float32 bookkeeping and an integer clock; `make_torch_physics` picks one). Warp is optional on `mps`. |
 | `gpu_bank.py` | `GpuBank`: the packed track bank. Per track: grids, centre line (padded tensors), the teacher's offsets for shaping, the teacher line and speed plan (with the fork slowing when `TEACHER_FORK_SLOW` is set), start pools (the CPU env's own random, tip and dead-end starts that pass its free check), and the label data (`near_dead` by centre-line index, the traps' cells). `train_entries()`: run18's whole training bank (1,200 entries). Not named `bank.py` because `track_bank/bank.py` is on the same import path. |
 | `batch_env.py` | `BatchRaceEnv`: `RaceEnvV2` for many cars, VecEnv style (finished cars reset in the same call). Also `expert_action` (the teacher's pure pursuit, batched), `set_teacher_label` (info `teacher_action`, `near_dead`) and `set_trap_labels` (info `trap_dirs`). |
 | `score_bank.py` | Stage 2 test (b): `train/evaluate_bank.py`'s scoring on the batched env (one car per entry and repeat), and the comparison with its rows. `--cpu-control N` also reruns the first N entries of each group through evaluate_bank.py's own `run_one` with the CPU env seeded 8 instead of 7, for scale (`--cpu-procs`; `--rows` reuses saved batched rows). |
@@ -41,6 +55,68 @@ same with seed 8); lap ratios within 0.3 %. **Nothing has run on CUDA yet**, so 
   measurements, mostly one cell, 5 cm, off). A float32 emulation of
   `trace_ray` reproduces every such beam, so it is rounding, not a bug. `BatchLidar(precision='f64')` marches in float64 and
   matches `ScanSimulator2D` exactly (0 differences over 4.1M beams).
+
+## The Metal backend (device `mps`)
+
+NVIDIA Warp has no Metal backend, so `metal_kernels.py` has the four kernels again in Metal Shading Language, compiled
+at first use with `torch.mps.compile_shader` (torch 2.16) and launched on torch's MPS stream, on the torch tensors
+themselves: no host copies in a step, one host sync per step as on CUDA (`done.any()`). `--device mps` selects it in
+every script; `cpu` and `cuda:N` still run Warp, unchanged (the Warp kernels are not touched, the CPU-device tests
+pass with the same numbers as before).
+
+**MPS has no float64.** Not in Metal and not in torch on `mps` (`torch.zeros(..., dtype=torch.float64,
+device='mps')` raises). So on `mps` the env's bookkeeping, which is float64 on the other devices, is float32
+(`BatchRaceEnv.fdt`, `GpuBank.fdt`), and the float64 LiDAR (`lidar_scan64`, `--lidar f64`, `lidar64=True`) does not
+exist. What keeps it matching the CPU:
+
+- **The clock stays exact** (`sim._Timing`, `MetalTorchPhysics`). Every timing decision the CPU makes against its
+  float64 clock becomes an integer number of sub-steps, decided exactly as the CPU would:
+  - segment ends (`t < t_end - 1e-9`): `metal_kernels.step_counts`, the ceiling of `t_obs / DT` minus the margin in
+    float32-pair ("double-float") arithmetic with `fma`. Times passed from outside (the lockstep test replays the
+    CPU's float64 step times) come as float32 pairs (`sim.as_pair`, `BatchRaceEnv.times`), so they stay exact too;
+  - command arrival (`t >= t_sent + delay`) and the empirical slide trigger: a count per car, set at reset. A delay
+    that is a whole number of sub-steps (the nominal 30 and 40 ms are: 120 and 160) is a tie that the CPU's float64
+    sums decide differently at different k, so such delays get a table over k (`_Timing.delay_info`, 3.6 MB each).
+    Parameter rows given as float64 numpy (the lockstep test) are handled on the host, exactly; rows drawn on the
+    device are float32, whose value then is the delay, except that the float32 rounding of a nominal value stands
+    for the nominal float64 value (what `sample_params` gives with randomize off, as in scoring);
+  - slide time (`T[a] + T[b] > SLIDE_TIME`): a 1,024 x 1,024 table; stall grace: `k > K_GRACE`; stall time: a
+    float32 pair; lap times: `info['lap_k0']` and `info['sim_k']` (sub-step counts) with `sim.exact_lap_time` on the
+    host. `info['lap_time']` on `mps` is float32 and can be 1 ms off at a half-millisecond tie (worst 0.0010 s, never
+    more than 1 ms, in the long test); `score_bank.py` and `test_env.py` use the exact one.
+- **The beam index** into the 2,000-entry sine table is float64 on the CPU; the Metal kernel works it out in
+  double-float arithmetic (about 48 bits), so it picks the CPU's entry except within about 1e-11 of an entry
+  boundary. Ray marching is float32, as in Warp's float32 kernel.
+- **Progress** is a compensated (double-float) float32 sum, so the lap check sees what the float64 sum would; the
+  centre line's float32 rounding error is kept (`GpuBank.cx_lo`, `cy_lo`) so `project()` measures distances as in
+  float64 (without it, one nearest-point flip in 93,025 car-steps was a float32 artefact, not the CPU's).
+- **Trap labels** are float32 (Warp: float64 pose and angles), with the ray sample distances as float32 pairs so
+  "distance >= the beam's range" is decided as in float64.
+- **LiDAR noise** uses a PCG hash and Box-Muller, not Warp's generator: same distributions, other draws.
+- The Metal compiler runs without fast math here (checked at the start of `test_gpu.py --device mps`: a Kahan sum
+  survives and `isnan` works); the kernels call `metal::precise` functions.
+
+Measured differences that come from float32 alone (the physics is float32 on every device anyway): the LiDAR pose is
+computed in float32 on `mps` (float64 then rounded elsewhere), so the lockstep test explains LiDAR differences at the
+env's own LiDAR pose (`BatchRaceEnv._lidar_pose`) on `mps`.
+
+### The teacher near-tie (CUDA and `mps`)
+
+The CUDA run failed `test_env.py` on one check: the batched teacher action was within 1e-3 of the CPU's on 98.9 % of
+car-steps (the mark is 99 %; Warp's CPU device: 19,719 of 19,723). `mps` showed the same (99.2 % on the quick test).
+It is a rounding near-tie, not a logic bug. The teacher looks ahead for its speed target by
+`round(0.15 * max(v, 1) / 0.1)` points. Below 1 m/s (every car that starts from rest) that is `0.15 / 0.1`, which is
+1.4999999999999998 in float64 and rounds to 1 on the CPU. torch on CUDA divides by a Python scalar as a
+multiplication by its reciprocal (`0.15 * 10.0 = 1.5` exactly, rounds half to even: 2), and `mps` works in float32
+(also 1.5); so the batched teacher aimed its speed target one point further and its throttle action differed (e.g.
+0.6553 vs 0.6633 at standstill). The diagnostic that `test_env.py` now prints (the CPU teacher re-run at the batched
+state and line index) showed that on `mps` 77 of the 78 misses were this and the rest the state's sub-mm difference.
+Fix (`batch_env.expert_action`): the two quotients every car hits, this one and the lookahead floor `0.25 / 0.1`
+(2.5, rounds to 2), take the CPU's own rounding; elsewhere a tie needs an exact x.5 (measure zero). After it: Warp's
+CPU device 19,719 / 19,723 (unchanged), `mps` 19,720 / 19,723, all 3 remaining misses explained by the state (the
+nearest line point differs by one; the CPU teacher at the batched state gives the batched action). Not re-run on
+CUDA (no GPU here): that the reciprocal is the CUDA mechanism is an inference from torch's scalar division, and the
+fix covers it either way.
 
 ## Install and run
 
@@ -69,8 +145,11 @@ python env/gpu/score_bank.py policies/rl_policy_run18_s0.npz \
     --ref <evaluate_bank.py --out json> --ref-ckpt run18_s0/final.zip --out rows.json   # Stage 2 (b) (~13 min)
 python env/gpu/score_bank.py policies/rl_policy_run18_s0.npz --limit 5                # 5 entries per group
 python env/gpu/score_bank.py ... --rows rows.json --cpu-control 100000    # the CPU with env seed 8 on all runs (~100 min)
-# on an NVIDIA GPU, add --device cuda:0 to any of them
+# on an NVIDIA GPU, add --device cuda:0 to any of them; on an Apple GPU, --device mps (no --lidar f64 there)
 ```
+
+On `mps` Warp is not needed (it is imported if present: `test_env.py` uses Warp's CPU device for its float64 LiDAR
+explanations). torch 2.16 with MPS is enough; the Metal source compiles at first use in about a second.
 
 Tracks are built on first use by the repo's own generators (`env/tracks.py`, `track_bank/`) into the gitignored cache
 folders. In a second checkout (a git worktree), point the cache variables at the main checkout's caches instead of
@@ -257,13 +336,116 @@ Main's `contract.preprocess_scan` now bins with `np.add.reduceat` (run17), about
 2026-12-31 (CPU LiDAR + pooling 1,520 -> 7,400 car-steps/s; one RaceEnvV2 process 1,100 -> 3,450 steps/s). So on one
 core the batched env is now only about 2.5x one env process (it was 6x), and the Warp LiDAR kernel on Warp's serial
 CPU device is about as fast as the CPU path. That says nothing about a GPU, where the 1,081 beams per car run in
-parallel: the Metal prototype ran physics + LiDAR at 0.3M car-steps/s with 1,024 cars. CUDA has not been tried.
+parallel: on the M3 Pro's GPU (Metal) physics + LiDAR run at 0.44M car-steps/s with 1,024 cars and 1.8M with 16,384,
+on an RTX 4070 Ti (CUDA) 5.9M with 16,384 (below and in the status above).
+
+## Results on Metal (Apple M3 Pro GPU, 2027-01-01)
+
+`--device mps`, torch 2.16.0, the Metal kernels. Accuracy runs were taken while run24 trained on the same Mac (they
+do not depend on speed); logs and rows in `train/runs/analysis/gpu_gym/metal/` (gitignored).
+
+**Stage 1** (`test_gpu.py --device mps`, the same 20 tracks and 600 rollouts as on Warp; `results/stage1_mps.md`):
+all marks pass, with Warp's numbers to the rounding. Twin position after 1 s: p95 0.0043 mm, max 0.0095 mm; empirical
+after 2 s: p95 0.093 mm, max 0.147 mm. First crash the same on 600 / 600 rollouts, clock identical on all. LiDAR at
+the CPU's poses (3,804 scans): single beams median 0.00000 cm, over 1 cm on 0.0069 % (Warp float32: 0.0070 %); mean
+bins median 0.00001 cm, over 1 cm on 0.0049 %; end to end at the Metal poses 0.012 %. Noise 0.02 m and dropout 0.01:
+mean bins shift 8.40 cm (CPU 8.44), spread 26.89 cm (CPU 26.94). No float64 LiDAR rows (no float64 on Metal).
+
+**Stage 2 (a)** (`test_env.py --device mps`, the same 144 cars and settings as on Warp):
+
+| check | 150-step episodes (19,723 car-steps) | `--long` (93,025 car-steps) |
+|---|---|---|
+| wall / slide / spin / stall / power / crash flags, terminated, truncated | identical on every car-step | identical on every car-step |
+| laps; lap times | identical (no laps) | identical; 334 laps, equal to the ms from the sub-step counts (the device's float32 `lap_time`: worst 1 ms, never more) |
+| rear-axle position, CPU vs batched | median 0.005 mm, p99 0.21 mm, max 0.32 mm | median 0.017 mm, p99 0.24 mm, max 0.34 mm |
+| speed, steering, yaw rate, accelerations, memory poses (obs) | within 1.8e-4 | within 1.8e-4 |
+| progress, the step's progress, the rest of the reward | in tolerance except 2 nearest-point flips (+ the step after each), all the CPU's own at the batched pose | the same, 18 flips |
+| LiDAR bins | within 2e-4 on 12,599; 6,185 explained by the pose, 939 by float32 ray marching, 0 unexplained | within 2e-4 on 38,925; 49,239 by the pose, 4,861 by ray marching, 0 unexplained |
+| teacher action | within 1e-3 on 19,720 / 19,723 (the rest: the state, nearest line point one apart) | 93,005 / 93,025 |
+| labels: `teacher_action`, `near_dead`, `trap_dirs` | 19,576 / 19,579; identical 19,579; identical 19,579 (15,605 bins set) | 92,861 / 92,881; identical; 92,879 identical, the other 2 (one bin each) equal the CPU's labels at the batched pose |
+| result | **PASS** | **PASS** |
+
+Tolerances are the Warp test's, unchanged. Two things in the test changed for `mps`, said plainly: (1) it resets the
+physics from the CPU's float64 parameter rows and start as numpy (exact on every device), and replays the CPU's step
+times as float32 pairs (`genv.times`); (2) a LiDAR difference is traced at the env's own LiDAR pose
+(`BatchRaceEnv._lidar_pose`), because on `mps` that pose is computed in float32; before that change the quick test had
+4 of 10,355 car-steps "unexplained" that were this rounding (one float32 ulp of the pose). And one change in the env:
+the centre line's float32 rounding error in `project()` (before it, the long test had one nearest-point flip that
+the CPU's float64 projection at the same pose did not make: 3 cm of progress on one step, paid back the next).
+
+**Stage 2 (b)** (`score_bank.py --device mps`, run18, the same 3,240 runs; 3 min per seed with run24 training
+alongside, against 13.5 min on Warp's CPU device and 98 min for evaluate_bank.py in one process). Clean per repeat:
+
+| group (entries) | evaluate_bank.py (CPU seed 7) | CPU seed 8 | Metal seed 0 | Metal seed 1 | Metal seed 2 |
+|---|---|---|---|---|---|
+| validation (520) | 507.7 | 502.7 | 505.7 | 507.3 | 507.0 |
+| hard (40) | 32.0 | 32.0 | 30.7 | 31.7 | 31.3 |
+| dead ends (160) | 126.0 | 125.7 | 124.7 | 122.7 | 124.3 |
+| dead ends, seeable (160) | 134.0 | 133.7 | 134.0 | 132.7 | 132.3 |
+| divider ends (100) | 91.7 | 89.7 | 91.0 | 90.3 | 90.0 |
+| divider ends, seeable (100) | 94.0 | 93.7 | 93.0 | 95.0 | 94.3 |
+| **total (1,080)** | [982, 988, 986] **985.3** | [975, 981, 976] **977.3** | [985, 977, 975] **979.0** | [982, 980, 977] **979.7** | [980, 980, 978] **979.3** |
+| not clean: wall / slide | 149 / 135 | 155 / 153 | 150 / 153 | 153 / 148 | 146 / 156 |
+| runs clean on one side only, vs CPU seed 7 (of 3,240); McNemar p | | 190; p 0.10 | 187; p 0.19 | 177; p 0.23 | 160; p 0.18 |
+| the same vs CPU seed 8 | | | 193; p 0.77 | 183; p 0.66 | 174; p 0.71 |
+
+Lap / teacher ratio per group within 0.2 % of evaluate_bank.py's (0.9979 to 1.0015), flying laps on runs both
+finished within 0.05 %. Judged against the CPU's own seed-to-seed noise (`train/runs/analysis/noise/`: sd of a
+difference about 5 per repeat): **pass**. The three Metal seeds sit 5.7 to 6.3 below seed 7's 985.3 (p 0.18 to 0.23)
+and 1.7 to 2.3 above seed 8's 977.3 (p 0.66 to 0.77); seed 7 vs seed 8 of the CPU env itself differ by 8.0 (p 0.10).
+All three are close to run18's mean over noise draws (about 979, `noise/`). CUDA (4070 Ti) gave 981.7; Metal seed 0
+vs CUDA: 190 runs on one side only, p 0.61.
+
+### Throughput on Metal (measured 17:01-17:03 IST, the Mac idle)
+
+Taken after run24 ended (no training, no AutoDRIVE; load 3.8). Car-steps per second as in the Warp table above
+(`test_gpu.py --device mps` on 20 tracks, `bench_env.py --device mps` on 10 tracks with run18's settings and resets).
+The whole-env runs are short (a few seconds each), so it was run twice; both runs are given, and they differ by up
+to 40 % at 1,024 cars.
+
+| | 1 car | 64 cars | 1,024 cars | 4,096 cars | 16,384 cars |
+|---|---|---|---|---|---|
+| Metal physics kernel (walls off, all 200 sub-steps) | 3,000 | 104,500 | 544,300 | 2,154,600 | 4,780,900 |
+| Metal physics, whole step (timing counts, slide table and torch incl.) | 300 | 16,000 | 182,200 | 627,200 | 1,418,900 |
+| Metal LiDAR + pooling kernels (float32) | 43,300 | 1,262,200 | 2,406,700 | 2,719,300 | 2,865,200 |
+| Metal physics + LiDAR kernels | 2,800 | 96,500 | 443,900 | 1,202,100 | 1,791,500 |
+| whole batched env, run18 settings with teacher and trap labels, resets incl. (two runs) | | | 74,700 / 105,500 | 331,200 / 345,500 | 663,200 / 680,800 |
+| the same without the labels (two runs) | | | 107,600 / 99,700 | 339,800 / 357,300 | 805,300 / 749,800 |
+
+Side by side (car-steps/s):
+
+| | Metal, M3 Pro GPU | CUDA, RTX 4070 Ti (c536c9b) | Warp CPU device, one core | CPU gym |
+|---|---|---|---|---|
+| physics + LiDAR kernels | 1.79M at 16,384 (276x the CPU path per core) | 5.9M at 16,384 | 7,100 at 4,096 | 6,000-6,500 per core (numba + ScanSimulator2D) |
+| whole env with labels, 1,024 / 4,096 / 16,384 cars | 75-106k / 331-346k / 663-681k | 70.8k / 283k / 783k | 6,500 / 6,600 at 1,024 / 4,096 | one RaceEnvV2 process 2,500-2,600 |
+| without labels | 100-108k / 340-357k / 750-805k | 81k / 326k / 1.15M | 6,800 / 7,000 | 3,450-3,570 |
+
+For scale: training on this Mac (12 CPU workers, run24b) runs at about 1,560 steps/s with the learner, so the env
+alone would no longer be the bottleneck of a GPU trainer on `mps`. What Stage 3 gets in practice depends on the PPO
+update, which shares the same GPU.
+
+Where the time goes at 16,384 cars (per step, with a sync around each part, so about 25 % slower than the table:
+`profile_16384.log` in the analysis folder): LiDAR scan and pooling 8.7 ms (the trap labels 1.3 ms of it), physics
+step 6.9 ms, resets 4.6 ms, teacher action 3.0 ms, scan memory 3.0 ms, `project` 1.2 ms, command 0.8 ms. The physics
+kernel itself is 3.4 ms of the 6.9 (the rest: the sub-step counts, the slide table lookups and the torch around
+them). Moving the nearest-point searches (`project`, the teacher's) into a Metal kernel (`metal_kernels.nearest`)
+took them from 13.6 and 14.8 ms to the above.
+
+**Memory on `mps`** (torch's `current_allocated_memory` / `driver_allocated_memory`): the 10-track bench bank 0.02 GB;
+with the env at 1,024 / 4,096 / 16,384 cars 0.07 / 0.14 / 0.43 GB allocated, about 1.1 GB held by the MPS driver in
+all cases (its pools, the compiled kernels and the timing tables: `time_table` and the two tie tables are 3.6M entries
+each, the slide table 1M). A 16,384-car env therefore needs about 0.4 GB plus the bank; run18's 1,200-entry bank is
+still only estimated (below), and on this 18 GB Mac it shares memory with everything else.
 
 ## What is not done, and what was not verified
 
-- **CUDA.** Every kernel, test and the scoring loop are written for `--device cuda:0`: torch and Warp share memory
-  through `wp.from_torch` and launch on torch's current stream. But none of it has run on a GPU, so the speed marks
-  are open and a CUDA-only bug is possible.
+- **CUDA** ran once (RTX 4070 Ti, c536c9b, by the main session; see the status above). The teacher near-tie fix and the
+  Metal changes since then have not run on CUDA; the Warp CPU device passes with the same numbers as before.
+- **Metal (`mps`)**: no float64 anywhere, so no float64 LiDAR and no `score_bank.py --f64`. Delays drawn on the
+  device that happen to be exact float32 multiples of 0.25 ms (other than the nominal ones) are taken as one fixed
+  count, where the CPU's float64 sums would vary it with k (a float32 draw hits one with probability about 1e-7).
+  `info['lap_time']` can be 1 ms off at half-millisecond ties (use `lap_k0` / `sim_k`, as the scripts do). The
+  whole env's torch bookkeeping, not the kernels, sets the speed on `mps` (see the throughput profile).
 - **Stage 3 (PPO on the GPU)**: not started. What it needs is listed below.
 - Not ported (run18 doesn't use them): `grip_shield`, `focus_track`, practice and family weights, and
   `SPEED_RULE_TRAIN` (main's optional straight-line speed rule inside the env, 2026-12-31; run22 used it).
@@ -275,7 +457,7 @@ parallel: the Metal prototype ran physics + LiDAR at 0.3M car-steps/s with 1,024
 - Episode bookkeeping on resets does one host sync per step (`done.any()`), and parameter sampling is in torch on the
   device. Neither has been profiled on a GPU. `score_bank.py` keeps driving cars that have finished (it only stops
   reading them), and draws the observation noise per car on the host, as evaluate_bank.py does.
-- Memory, estimated not measured: run18's training bank (`gpu_bank.train_entries()`, 1,200 entries, grids of about
+- Memory of run18's full bank, estimated not measured (the env's own memory on `mps` is measured, above): run18's training bank (`gpu_bank.train_entries()`, 1,200 entries, grids of about
   500 x 600 cells) packs to about 1.8 GB on the device (float32 distance field + wall mask), about 0.35 GB more for
   the trap mask, plus about 2.9 GB for the float64 distance field if `lidar64=True`. Loading 1,200 tracks with their
   teachers and traps takes CPU time once per run (teacher lines are cached on disk by `track_bank/precompute.py`; the
@@ -283,17 +465,19 @@ parallel: the Metal prototype ran physics + LiDAR at 0.3M car-steps/s with 1,024
 
 ## Next steps
 
-1. On a RunPod GPU pod: `pip install warp-lang`, the track caches (build them, or copy `env/tracks/generated` and
-   `track_bank/*_tracks_cache`, about 160 MB), then `test_gpu.py`, `test_env.py`, `test_env.py --long`,
-   `bench_env.py --cars 1024,4096,16384` and `score_bank.py --chunk 1080`, all with `--device cuda:0`. That gives the
-   Stage 1 speed mark, whether the float64 LiDAR is affordable, and Stage 2 (b) on CUDA.
-2. Stage 3, below.
+1. Stage 3, below. It can be developed and tried on this Mac with `--device mps` (run24-size runs need the Mac to
+   itself: the GPU is shared with training and AutoDRIVE).
+2. On the next CUDA run, re-run `test_env.py` (the teacher near-tie fix) with the current branch.
 
 ## What Stage 3 needs (`train/train_gpu.py`, not started)
 
 run18's recipe is `train/train.py` with SB3's PPO over 12 CPU workers (command in `train/notes/run18.md`). A GPU
 trainer has to rebuild each piece around `BatchRaceEnv` without SB3's VecEnv:
 
+- TF32: on CUDA, cuDNN's TF32 convolutions made the batched actor differ from `contract.actor_numpy` by 1.8e-3 (9.7e-7
+  with TF32 off, same score; main session, RTX 4070 Ti). A GPU trainer should set
+  `torch.backends.cudnn.allow_tf32 = False` and `torch.backends.cuda.matmul.allow_tf32 = False`, or accept TF32
+  knowingly (the judge stays the CPU's float64 `evaluate_bank.py`).
 - The policy: SB3's `ActorCriticPolicy` with `scan_net.ScanConv` ('large', shared by actor and critic), `net_arch`
   [256, 256], `log_std_init` -0.5, so checkpoints stay SB3 zips and `export_policy.py`, `evaluate_bank.py` and the
   AutoDRIVE bridge work unchanged. `model.obs_spec` saved with it.

@@ -5,6 +5,7 @@
     python env/gpu/test_env.py --long           # up to 800 steps and 3 laps: laps and lap times
     python env/gpu/test_env.py --quick          # 3 tracks (ICRA, a dead-end and a divider-end track), 72 cars
     python env/gpu/test_env.py --device cuda:0
+    python env/gpu/test_env.py --device mps     # the Metal backend (Apple GPUs); float32 LiDAR only
 
 How. One CPU env per car (run18's settings: meanmin pooling, memory 5/10/20/40, wall margin 0.045, power rule 8.0,
 tip starts 0.3, dead-end starts 0.15 over 2 to 4 s, 150 steps, 3 laps, time 1.0, crash 300, shaping 2.0, the teacher
@@ -42,9 +43,11 @@ sys.path.insert(0, os.path.join(GYM, 'track_bank'))
 os.environ.setdefault('TEACHER_TURN_CAP', '0')           # run18's teacher (read when teacher.py is imported)
 os.environ.setdefault('TEACHER_FORK_SLOW', '0.6')
 
-import warp as wp                                          # noqa: E402
-
-wp.config.quiet = True
+try:
+    import warp as wp                                      # noqa: E402
+    wp.config.quiet = True
+except ImportError:                                        # pragma: no cover
+    wp = None
 
 import contract as C                                       # noqa: E402
 import race_env_v2 as E                                    # noqa: E402
@@ -147,7 +150,12 @@ def main():
         a.steps = max(a.steps, 800)
     from gpu_bank import GpuBank
     from batch_env import BatchRaceEnv
-    wp.init()
+    from sim import TrackPack, exact_lap_time, is_mps
+    mps = is_mps(a.device)
+    if mps and a.lidar == 'f64':
+        sys.exit('--lidar f64: Metal has no float64')
+    if wp is not None:
+        wp.init()
     entries = [(os.path.join(E.T.V2_TRACKS, 'icra'), False, False), (E.T.ensure_generated(3), True, False),
                TB.entries([TB.split('hairpin_styled')[1][0]], 'hairpin_styled')[1],
                TB.entries([TB.split('concave_styled')[1][2]], 'concave_styled')[2],
@@ -156,7 +164,7 @@ def main():
         entries = [entries[0], entries[4], entries[5]]
     E.preload(entries)                                     # CPU envs and the bank share the same track objects
     tracks = [E.TRACKS[e] for e in entries]
-    bank = GpuBank(tracks=tracks, wall_margin=RUN18['wall_margin'], device=a.device, pool_size=64, lidar64=True,
+    bank = GpuBank(tracks=tracks, wall_margin=RUN18['wall_margin'], device=a.device, pool_size=64, lidar64=not mps,
                    dead_seconds=RUN18['dead_seconds'])
     pool_check = check_dead_pool(tracks, RUN18['dead_seconds'])
     has_dead_ok = all(bool(bank.has_dead[k]) == bool(E.RaceEnvV2._dead_ends(tr)) for k, tr in enumerate(tracks))
@@ -168,7 +176,9 @@ def main():
             fork.append((tr.name, float(np.sum(0.1 / np.maximum(free_v, 0.1))), tr.teacher.lap_time,
                          float(np.abs(free_v - tr.teacher.v).max())))
     from sim import BatchLidar
-    lidar64 = BatchLidar(bank.pack, precision='f64')        # for telling float32 ray marching from real differences
+    # for telling float32 ray marching from real differences (on 'mps': Warp's float64 kernel on the CPU device)
+    lidar64 = BatchLidar(TrackPack(tracks, RUN18['wall_margin'], 'cpu', lidar64=True) if mps else bank.pack,
+                         precision='f64')
     settings = [dict(randomize=False, timing=False), dict(randomize=False, timing=True),
                 dict(randomize=True, timing=False), dict(randomize=True, timing=True)]
     cpu, labels = [], []
@@ -195,7 +205,7 @@ def main():
     genv.set_teacher_label(LABEL_SPEED)
     genv.set_trap_labels(True)
     td = genv.td
-    f64 = lambda v: torch.as_tensor(np.asarray(v, np.float64), device=td)   # noqa: E731
+    f64 = genv.real                                        # float64 tensors (float32 on 'mps')
     # reset both
     for env in cpu:
         env._start_kind = 'random' if env.random_start else 'fixed'
@@ -204,8 +214,9 @@ def main():
     snaps = np.array([env.snapshot for env in cpu])
     idx = torch.arange(n, device=td)
     t_idx = torch.as_tensor([bank.index[env.track.name] for env in cpu], device=td)
-    obs_g = genv.reset_to(idx, t_idx, f64(np.stack([env.params for env in cpu])), f64(snaps[:, 0]), f64(snaps[:, 1]),
-                          f64(snaps[:, 2]), f64(snaps[:, 3]), f64(np.zeros(n)), f64(np.zeros(n)),
+    # parameters and start as float64 numpy: the physics is reset from them exactly on every device
+    obs_g = genv.reset_to(idx, t_idx, np.stack([env.params for env in cpu]), snaps[:, 0], snaps[:, 1],
+                          snaps[:, 2], snaps[:, 3], f64(np.zeros(n)), f64(np.zeros(n)),
                           f64([env.late_prob for env in cpu]), f64([env.obs_delay for env in cpu])).cpu().numpy()
     reset_d = float(np.abs(obs_c - obs_g).max())
     worst = dict(scan=0.0, tail=0.0, mem_scan=0.0, reward=0.0, s=0.0)
@@ -226,24 +237,39 @@ def main():
     ended = dict(crash=0, truncated=0)
     kinds = dict(wall=0, slide=0, spin=0, stall=0, power=0)
     flips = flips_after = 0
-    lap_dt, d_pos = [], []
+    lap_dt, d_pos, lap_dev = [], [], []
     big_ds = []
     teach_n = teach_ok = 0
     teach_worst = []
+    teach_why = []
     lab = dict(n=0, teach_ok=0, near_ok=0, near_pos=0, trap_ok=0, trap_pose=0, trap_bins=0, trap_pos=0, trap_bad=[],
                teach_worst=[])
     flipped = np.zeros(n, bool)
     lap_steps = 0
     for step in range(a.steps):
         acts = np.zeros((n, 2), np.float32)
+        bstate = np.stack([v.cpu().numpy().astype(np.float64) for v in genv.phys.rear_axle()], 1)   # the batched state
+        bti = genv.teacher_i.cpu().numpy()
         teach_g = genv.expert_action(a.speed).cpu().numpy()
+        gti = genv.teacher_i.cpu().numpy()
         for i, env in enumerate(cpu):
             if alive[i]:
+                own_i = env.track.teacher._i
                 teach_c = env.expert_action(a.speed)
                 dt_a = np.abs(teach_c - teach_g[i])
                 teach_n += 1
                 teach_ok += bool(dt_a.max() <= 1e-3)
                 teach_worst.append(float(dt_a.max()))
+                if dt_a.max() > 1e-3:                          # the CPU teacher at the batched state, same line index?
+                    tc = copy.copy(env.track.teacher)
+                    tc._i = None if bti[i] < 0 else int(bti[i])
+                    t_at = tc.action(*bstate[i], env.use_envelope, a.speed)
+                    teach_why.append(dict(step=step, car=i, d=float(dt_a.max()), same_i=own_i == tc._i or
+                                          (own_i is None and bti[i] < 0),
+                                          at_batched=float(np.abs(t_at - teach_g[i]).max()),
+                                          i_cpu=env.track.teacher._i, i_gpu=int(gti[i]), i_at=tc._i,
+                                          v=float(bstate[i][3]), cpu=teach_c.round(4).tolist(),
+                                          gpu=teach_g[i].round(4).tolist()))
                 acts[i] = np.clip(teach_c + rng.normal(0, 0.05, 2), -1, 1)
         dts, tobs = np.full(n, 0.05), np.full(n, 0.05)
         res_c = [None] * n
@@ -253,10 +279,11 @@ def main():
                 rec[i].log.clear()
                 res_c[i] = env.step(acts[i])
                 dts[i], tobs[i] = cpu_timing(env, rec[i].log)
-        og, rg, tg, trg, ig = genv.step(torch.as_tensor(acts, device=td), dt=f64(dts), t_obs=f64(tobs))
+        og, rg, tg, trg, ig = genv.step(torch.as_tensor(acts, device=td), dt=genv.times(dts), t_obs=genv.times(tobs))
         og, rg, tg, trg = og.cpu().numpy(), rg.cpu().numpy(), tg.cpu().numpy(), trg.cpu().numpy()
         ig = {k: v.cpu().numpy() for k, v in ig.items() if torch.is_tensor(v)}
         gpose = genv.obs_pose[:, :3].cpu().numpy()           # the batched env's own snapshot poses
+        g_lp = genv._lidar_pose.cpu().numpy() if mps else None   # and its LiDAR poses (float32 on 'mps')
         gx, gy = (v.cpu().numpy() for v in genv.phys.rear_axle()[:2])
         gi, gs = genv.prev_i.cpu().numpy(), genv.prev_s.cpu().numpy()
         for i in range(n):
@@ -283,19 +310,29 @@ def main():
             laps_ok += ic['laps'] == int(ig['laps'][i])
             if ic['r_lap']:
                 lap_steps += 1
-                lap_dt.append(abs(ic['lap_times'][-1] - float(ig['lap_time'][i])))
+                if mps:        # float32 clock on the device: the exact lap time from its sub-step counts
+                    lap_dt.append(abs(ic['lap_times'][-1] - float(exact_lap_time(ig['lap_k0'][i], ig['sim_k'][i]))))
+                    lap_dev.append(abs(ic['lap_times'][-1] - float(ig['lap_time'][i])))
+                else:
+                    lap_dt.append(abs(ic['lap_times'][-1] - float(ig['lap_time'][i])))
             d_pos.append(np.hypot(cpu[i].car.x - gx[i], cpu[i].car.y - gy[i]))
             scan_ok = d_scan <= TOL['obs']
             scan_off[i][step + 1] = not scan_ok
             if not scan_ok:                                    # does the CPU's own scan at the batched pose agree?
                 x, y, yaw = gpose[i]
-                sc = env_scan(cpu[i].track, x, y, yaw)
+                if mps:   # float32 bookkeeping: the LiDAR pose itself is computed in float32, so use the env's own
+                    lp = g_lp[i:i + 1].astype(np.float64)
+                    sc = np.concatenate([C.preprocess_scan(cpu[i].track.scan(*lp[0])),
+                                         C.preprocess_scan_min(cpu[i].track.scan(*lp[0]))])
+                else:
+                    sc = env_scan(cpu[i].track, x, y, yaw)
                 d2 = float(np.abs(sc - og[i][SCAN]).max())
                 if d2 <= TOL['obs']:
                     pose_explained += 1
                     scan_ok = True
                 elif a.lidar == 'f32':                         # or the same kernel in float64 at that pose?
-                    lp = np.array([[x + C.LIDAR_X * math.cos(yaw), y + C.LIDAR_X * math.sin(yaw), yaw]])
+                    if not mps:
+                        lp = np.array([[x + C.LIDAR_X * math.cos(yaw), y + C.LIDAR_X * math.sin(yaw), yaw]])
                     r64 = lidar64.scan(lp, np.array([bank.index[cpu[i].track.name]], np.int32))[0]
                     sc64 = np.concatenate([C.preprocess_scan(r64), C.preprocess_scan_min(r64)])
                     r32 = genv.lidar.scan(lp, np.array([bank.index[cpu[i].track.name]], np.int32))[0]
@@ -359,11 +396,18 @@ def main():
     d_pos = np.array(d_pos) * 1000
     print(f'rear-axle position, CPU vs batched: median {np.median(d_pos):.4f} mm, p99 {np.percentile(d_pos, 99):.4f} mm, '
           f'max {d_pos.max():.4f} mm; lap times: {len(lap_dt)} laps, worst difference '
-          f'{max(lap_dt, default=0.0):.3f} s')
+          f'{max(lap_dt, default=0.0):.3f} s'
+          + (f' (from the sub-step counts; the device\'s float32 lap_time: worst {max(lap_dev, default=0.0):.4f} s, '
+             f'off by more than 1 ms on {sum(d > 0.0011 for d in lap_dev)})' if mps else ''))
     tw = np.array(teach_worst)
     print(f'teacher action (batched expert_action vs RaceEnvV2.expert_action): within 1e-3 on {teach_ok}/{teach_n} '
           f'car-steps, median difference {np.median(tw):.1e}, p99 {np.percentile(tw, 99):.1e}, max {tw.max():.2f} '
           f'(the CPU teacher at the CPU state, the batched one at the batched state)')
+    tw_at = np.array([w['at_batched'] for w in teach_why]) if teach_why else np.zeros(0)
+    print(f'teacher action off by more than 1e-3 on {len(teach_why)} car-steps: the CPU teacher at the batched state '
+          f'(and its line index) agrees within 1e-3 on {int((tw_at <= 1e-3).sum())}; the nearest line point differs '
+          f'on {sum(w["i_cpu"] != w["i_gpu"] for w in teach_why)} (the CPU teacher at the batched state picks the '
+          f'batched point on {sum(w["i_at"] == w["i_gpu"] for w in teach_why)}); first cases {teach_why[:3]}')
     print(f'reset observations: worst |difference| {reset_d:.2e} (scan bins off on '
           f'{sum(v[0] for v in scan_off.values())} cars: same causes as below, checked from step 1 on)')
     for k, name in (('scan', 'LiDAR bins'), ('tail', 'speed / steering / yaw rate / accelerations / memory poses'),

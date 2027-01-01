@@ -38,7 +38,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import race_env_v2 as E                                   # noqa: E402
-from sim import TrackPack, torch_device                   # noqa: E402
+from sim import TrackPack, is_mps, torch_device           # noqa: E402
 
 
 def _random_draws(tr, r, k):
@@ -121,13 +121,21 @@ class GpuBank:
         self.names = [tr.name for tr in self.tracks]
         self.index = {nm: i for i, nm in enumerate(self.names)}
         self.pack = TrackPack(self.tracks, wall_margin, device, lidar64=lidar64)
-        f64 = lambda a: torch.as_tensor(np.asarray(a, np.float64), device=self.td)     # noqa: E731
+        self.mps = is_mps(device)
+        self.fdt = torch.float32 if self.mps else torch.float64     # MPS has no float64: float32 tables there
+        f64 = lambda a: torch.as_tensor(np.asarray(a, np.float64), device=self.td) if not self.mps else \
+            torch.as_tensor(np.asarray(a, np.float64).astype(np.float32), device=self.td)   # noqa: E731
         trs = self.tracks
         nmax = max(tr.n for tr in trs)
         self.n = torch.as_tensor([tr.n for tr in trs], dtype=torch.long, device=self.td)
         self.length = f64([tr.length for tr in trs])
         for k in ('cx', 'cy', 'tx', 'ty', 's', 'wr', 'wl'):
             setattr(self, k, f64(_pad([np.asarray(getattr(tr, k), np.float64) for tr in trs], nmax)))
+        if self.mps:        # the centre line's rounding error, so project() measures distances as in float64
+            for k in ('cx', 'cy'):
+                full = _pad([np.asarray(getattr(tr, k), np.float64) for tr in trs], nmax)
+                setattr(self, k + '_lo', torch.as_tensor((full - full.astype(np.float32).astype(np.float64))
+                                                         .astype(np.float32), device=self.td))
         self.tey = f64(_pad([np.asarray(tr.teacher.ey, np.float64) for tr in trs], nmax))
         mmax = max(len(tr.teacher.xy) for tr in trs)
         self.m = torch.as_tensor([len(tr.teacher.xy) for tr in trs], dtype=torch.long, device=self.td)
@@ -156,9 +164,16 @@ class GpuBank:
                                                              np.zeros(nmax - tr.n, bool)] for tr in trs]),
                                              device=self.td)
             masks = [_trap_mask(tr) for tr in trs]
-            import warp as wp
             flat = np.concatenate([(m if m is not None else np.zeros(tr.edt.shape, bool)).astype(np.uint8).ravel()
                                    for m, tr in zip(masks, trs)])
+        if labels and self.mps:                           # torch tensors for the Metal trap kernel
+            self.trap = torch.as_tensor(flat, device=self.td)
+            self.has_trap = torch.as_tensor(np.array([m is not None for m in masks], np.uint8), device=self.td)
+            self.trap_ox = torch.as_tensor(np.array([tr.ox for tr in trs], np.float32), device=self.td)
+            self.trap_oy = torch.as_tensor(np.array([tr.oy for tr in trs], np.float32), device=self.td)
+            self.trap_res = torch.as_tensor(np.array([tr.res for tr in trs], np.float32), device=self.td)
+        elif labels:
+            import warp as wp
             self.trap = wp.array(flat, dtype=wp.uint8, device=device)
             self.has_trap = wp.array(np.array([m is not None for m in masks], np.uint8), dtype=wp.uint8, device=device)
             self.trap_ox = wp.array(np.array([tr.ox for tr in trs], np.float64), dtype=wp.float64, device=device)
@@ -176,10 +191,12 @@ class GpuBank:
 
     # ---- lookups ----------------------------------------------------------------------------------
     def project(self, t, x, y, i_guess=None, window: int = 60):
-        """tracks.RaceTrack.project for many cars at once: (s, ey, index), float64 / long tensors. t: track per car.
+        """tracks.RaceTrack.project for many cars at once: (s, ey, index), float64 (float32 on 'mps') / long tensors.
         With i_guess, the window of +-window points around it (in that order, first minimum wins, as np.argmin);
         without, the whole centre line."""
         import torch
+        if self.mps:
+            return self._project_metal(t, x, y, i_guess, window)
         n = self.n[t]
         if i_guess is None:
             idx = torch.arange(self.cx.shape[1], device=self.td)[None].expand(len(t), -1)
@@ -189,7 +206,11 @@ class GpuBank:
             valid = None
         cx = torch.gather(self.cx[t], 1, idx)
         cy = torch.gather(self.cy[t], 1, idx)
-        d2 = (cx - x[:, None]) ** 2 + (cy - y[:, None]) ** 2
+        if self.mps:        # float32: (point - car) is exact near the car, then add the point's own rounding error
+            d2 = ((cx - x[:, None]) + torch.gather(self.cx_lo[t], 1, idx)) ** 2 + \
+                 ((cy - y[:, None]) + torch.gather(self.cy_lo[t], 1, idx)) ** 2
+        else:
+            d2 = (cx - x[:, None]) ** 2 + (cy - y[:, None]) ** 2
         if valid is not None:
             d2 = torch.where(valid, d2, torch.full_like(d2, float('inf')))
         j = torch.argmin(d2, 1)
@@ -197,6 +218,32 @@ class GpuBank:
         px, py = self.cx[t, i], self.cy[t, i]
         tx, ty = self.tx[t, i], self.ty[t, i]
         dx, dy = x - px, y - py
+        if self.mps:
+            dx, dy = dx - self.cx_lo[t, i], dy - self.cy_lo[t, i]
+        along = dx * tx + dy * ty
+        ey = -dx * ty + dy * tx
+        s = torch.remainder(self.s[t, i] + along, self.length[t])
+        return s, ey, i
+
+
+    def _project_metal(self, t, x, y, i_guess, window):
+        """project() on Metal: the nearest-point search in one kernel (metal_kernels.nearest), the rest in torch."""
+        import torch
+        import metal_kernels as MK
+        m = len(t)
+        if not hasattr(self, '_n32'):
+            self._n32 = self.n.to(torch.int32)
+        t32 = t.to(torch.int32).contiguous()
+        g = (torch.full((m,), -1, dtype=torch.int32, device=self.td) if i_guess is None
+             else i_guess.to(torch.int32).contiguous())
+        out = torch.empty(m, dtype=torch.int32, device=self.td)
+        if m:
+            MK.lib().nearest(t32, x.float().contiguous(), y.float().contiguous(), g, self.cx, self.cy, self.cx_lo,
+                             self.cy_lo, self._n32, int(self.cx.shape[1]), int(window), 1, int(m), out, threads=int(m))
+        i = out.long()
+        px, py = self.cx[t, i], self.cy[t, i]
+        tx, ty = self.tx[t, i], self.ty[t, i]
+        dx, dy = (x - px) - self.cx_lo[t, i], (y - py) - self.cy_lo[t, i]
         along = dx * tx + dy * ty
         ey = -dx * ty + dy * tx
         s = torch.remainder(self.s[t, i] + along, self.length[t])

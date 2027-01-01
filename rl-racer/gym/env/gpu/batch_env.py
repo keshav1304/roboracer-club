@@ -33,15 +33,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-import warp as wp                                          # noqa: E402
+try:
+    import warp as wp                                      # noqa: E402
+except ImportError:                                        # pragma: no cover  ('mps' needs no Warp)
+    wp = None
 
 import contract as C                                       # noqa: E402
 import race_env_v2 as E                                    # noqa: E402
 import teacher as TE                                       # noqa: E402
 import vehicle as V                                        # noqa: E402
-from sim import BatchLidar, TorchPhysics                   # noqa: E402
+from sim import BatchLidar, as_pair, is_mps, make_torch_physics   # noqa: E402
 
 MEM_LEN_PAD = 1
+_ROUND_LA_MIN = round(0.25 / 0.1)                          # 2, as teacher.py computes it (float64, Python round)
+_ROUND_V_MIN = round(0.15 * max(0.0, 1.0) / 0.1)           # 1
 
 
 class BatchRaceEnv:
@@ -60,6 +65,9 @@ class BatchRaceEnv:
         self.w = dict(E.REWARD_WEIGHTS, **(reward_weights or {}))
         assert scan_pool in C.SCAN_POOLS, scan_pool
         self.bank, self.n, self.device, self.td = bank, n_envs, bank.device, bank.td
+        # 'mps' (Metal): float32 bookkeeping, as MPS has no float64; the clock stays exact (sim.MetalTorchPhysics)
+        self.mps = is_mps(self.device)
+        self.fdt = fdt = torch.float32 if self.mps else torch.float64
         self.randomize, self.random_start, self.empirical_share = randomize, random_start, empirical_share
         self.slide_is_crash, self.use_envelope = slide_is_crash, use_envelope
         self.max_steps, self.max_laps, self.gamma, self.timing = max_steps, max_laps, gamma, timing
@@ -75,19 +83,20 @@ class BatchRaceEnv:
         self.gen.manual_seed(seed)
         self._noise_seed = seed * 7919 + 1
         td, n = self.td, n_envs
-        f64 = lambda *s: torch.zeros(*s, dtype=torch.float64, device=td)   # noqa: E731
+        f64 = lambda *s: torch.zeros(*s, dtype=fdt, device=td)             # noqa: E731
         i64 = lambda *s: torch.zeros(*s, dtype=torch.long, device=td)      # noqa: E731
-        self.phys = TorchPhysics(n, bank.pack, self.device, kahan=kahan)
+        self.phys = make_torch_physics(n, bank.pack, self.device, kahan=kahan)
         self.lidar = BatchLidar(bank.pack, precision=lidar_precision)     # 'f64' needs GpuBank(lidar64=True)
-        self.nominal = torch.as_tensor(V.nominal_params(), dtype=torch.float64, device=td)
-        self.env_speeds = torch.as_tensor(C.ENV_SPEEDS, dtype=torch.float64, device=td)
-        self.env_wheel = torch.as_tensor(C.ENV_WHEEL, dtype=torch.float64, device=td)
+        self.nominal = torch.as_tensor(np.asarray(V.nominal_params(), np.float64).astype(self._np_fdt), device=td)
+        self.env_speeds = torch.as_tensor(np.asarray(C.ENV_SPEEDS, np.float64).astype(self._np_fdt), device=td)
+        self.env_wheel = torch.as_tensor(np.asarray(C.ENV_WHEEL, np.float64).astype(self._np_fdt), device=td)
         # per-car episode state (float64 where the CPU env keeps Python floats)
         self.track = i64(n)
         self.params = f64(n, V.NP)
         self.lidar_noise, self.lidar_dropout, self.late_prob, self.obs_delay = f64(n), f64(n), f64(n), f64(n)
         self.prev_s, self.prev_i, self.progress = f64(n), i64(n), f64(n)
-        self.steps, self.laps, self.lap_start_t = i64(n), i64(n), f64(n)
+        self.steps, self.laps, self.lap_start_k = i64(n), i64(n), i64(n)      # lap start: the clock in sub-steps
+        self.progress_c, self.stall_c = f64(n), f64(n)       # compensation terms (used on 'mps' only)
         self.last_steer, self.last_thr_action, self.v_obs = f64(n), f64(n), f64(n)
         self.v_hist, self.obs_pose = f64(n, 3), f64(n, 4)
         self.stall_t, self.power_over, self.prev_phi = f64(n), i64(n), f64(n)
@@ -99,11 +108,27 @@ class BatchRaceEnv:
         self.teacher_i = torch.full((n,), -1, dtype=torch.long, device=td)   # teacher.Teacher._i, -1 = None
 
     # ---- small helpers -------------------------------------------------------------------------------
+    @property
+    def _np_fdt(self):
+        return np.float32 if self.mps else np.float64
+
+    def real(self, v):
+        """Values (numpy, list, tensor) as a tensor of the env's real type on its device (float64, float32 on 'mps')."""
+        torch = self.torch
+        if torch.is_tensor(v):
+            return v.to(device=self.td, dtype=self.fdt)
+        return torch.as_tensor(np.asarray(v, np.float64).astype(self._np_fdt), device=self.td)
+
+    def times(self, v):
+        """Step times (s) given in float64 (numpy) for step(dt=..., t_obs=...): a float64 tensor, or on 'mps' a
+        float32 pair that keeps them exact (sim.as_pair)."""
+        return as_pair(np.asarray(v, np.float64), self.td) if self.mps else self.real(v)
+
     def _u(self, m, lo, hi):
-        return lo + (hi - lo) * self.torch.rand(m, dtype=self.torch.float64, device=self.td, generator=self.gen)
+        return lo + (hi - lo) * self.torch.rand(m, dtype=self.fdt, device=self.td, generator=self.gen)
 
     def _normal(self, m, sd):
-        return sd * self.torch.randn(m, dtype=self.torch.float64, device=self.td, generator=self.gen)
+        return sd * self.torch.randn(m, dtype=self.fdt, device=self.td, generator=self.gen)
 
     def set_shaping(self, k: float):
         self.shaping_k = float(k)
@@ -154,7 +179,7 @@ class BatchRaceEnv:
         torch = self.torch
         m = len(model)
         p = self.nominal[None].repeat(m, 1)
-        p[:, 0] = model.double()
+        p[:, 0] = model.to(self.fdt)
         if not self.randomize:
             return p
         for name, (lo, hi) in V.DR_RANGES.items():
@@ -180,8 +205,16 @@ class BatchRaceEnv:
         traps: also the trap labels of that scan (before noise), kept in self._trap_dirs."""
         torch = self.torch
         lp64 = torch.stack([x + C.LIDAR_X * torch.cos(yaw), y + C.LIDAR_X * torch.sin(yaw), yaw], 1).contiguous()
-        lp = (lp64 if self.lidar.precision == 'f64' else lp64.float()).contiguous()
         tr = self.track[idx].to(torch.int32).contiguous()
+        if self.mps:                                              # Metal kernels on the torch tensors
+            ranges, _ = self.lidar.scan_wp(lp64, tr)
+            self._lidar_pose = lp64                               # the last scan's LiDAR poses (for the tests)
+            if traps:
+                self._trap_dirs = self._traps_metal(lp64, tr, ranges)
+            self._noise_seed += 1
+            mb, nb = self.lidar.pool_wp(ranges, self.lidar_noise[idx], self.lidar_dropout[idx], self._noise_seed)
+            return mb.clone(), nb.clone()
+        lp = (lp64 if self.lidar.precision == 'f64' else lp64.float()).contiguous()
         ranges, _ = self.lidar.scan_wp(wp.from_torch(lp), wp.from_torch(tr))
         if traps:
             self._trap_dirs = self._traps(lp64, tr, ranges)
@@ -209,6 +242,27 @@ class BatchRaceEnv:
                   inputs=[wp.from_torch(lp64, dtype=wp.float64), wp.from_torch(tr), ranges, b.trap, b.pack.off,
                           b.pack.h, b.pack.w, b.trap_ox, b.trap_oy, b.trap_res, b.has_trap, mid, ang, rays,
                           C.LIDAR_BINS, wp.from_torch(out)])
+        return out
+
+    def _traps_metal(self, lp, tr, ranges):
+        """_traps on Metal (metal_kernels.trap_dirs, float32)."""
+        import metal_kernels as MK
+        torch = self.torch
+        b, m = self.bank, lp.shape[0]
+        if not hasattr(self, '_trap_const'):
+            seg = np.array_split(np.arange(C.NUM_BEAMS), C.LIDAR_BINS)
+            mid = np.array([c[len(c) // 2] for c in seg])
+            ang = -C.FOV / 2 + mid * C.FOV / (C.NUM_BEAMS - 1)
+            rh, rl = MK.df_split(np.arange(0.05, C.MAX_RANGE, 0.05))
+            t = lambda a: torch.as_tensor(a, device=self.td)              # noqa: E731
+            self._trap_const = (t(mid.astype(np.int32)), t(ang.astype(np.float32)), t(rh), t(rl))
+        mid, ang, rh, rl = self._trap_const
+        out = torch.zeros(m, C.LIDAR_BINS, dtype=torch.uint8, device=self.td)
+        if m:
+            P = b.pack
+            MK.lib().trap_dirs(lp.float().contiguous(), tr, ranges, b.trap, P.off, P.h, P.w, P.ox, P.oy, P.res,
+                               b.has_trap, mid, ang, rh, rl, C.LIDAR_BINS, C.NUM_BEAMS, int(rh.shape[0]),
+                               int(m * C.LIDAR_BINS), out, threads=int(m * C.LIDAR_BINS))
         return out
 
     def _memory(self, idx, min_bins, x, y, yaw, speed):
@@ -275,10 +329,10 @@ class BatchRaceEnv:
         if not self.timing:
             p[:, V.IDX['delay_s']] = 0.0
             p[:, V.IDX['delay_t']] = 0.0
-        u = (lambda lohi: self._u(m, *lohi)) if self.randomize else (lambda lohi: torch.full((m,), float(lohi[0]), dtype=torch.float64, device=self.td))   # noqa: E731
+        u = (lambda lohi: self._u(m, *lohi)) if self.randomize else (lambda lohi: torch.full((m,), float(lohi[0]), dtype=self.fdt, device=self.td))   # noqa: E731
         sens = dict(lidar_noise=u(E.SENSOR['lidar_noise']), lidar_dropout=u(E.SENSOR['lidar_dropout']),
-                    late_prob=u(E.TIMING['late_prob']) if self.timing else torch.zeros(m, dtype=torch.float64, device=self.td),
-                    obs_delay=u(E.TIMING['obs_delay']) if self.timing else torch.zeros(m, dtype=torch.float64, device=self.td))
+                    late_prob=u(E.TIMING['late_prob']) if self.timing else torch.zeros(m, dtype=self.fdt, device=self.td),
+                    obs_delay=u(E.TIMING['obs_delay']) if self.timing else torch.zeros(m, dtype=self.fdt, device=self.td))
         # start
         if self.random_start:
             no = torch.zeros(m, dtype=torch.bool, device=self.td)
@@ -290,7 +344,7 @@ class BatchRaceEnv:
             if self.dead_share > 0:
                 tp = torch.where(dead[:, None], b.dead_pool[t, j], tp)
                 tip = tip | dead
-            v_rand = torch.where(self._u(m, 0, 1) < 0.7, self._u(m, 0.0, 5.0), torch.zeros(m, dtype=torch.float64, device=self.td))
+            v_rand = torch.where(self._u(m, 0, 1) < 0.7, self._u(m, 0.0, 5.0), torch.zeros(m, dtype=self.fdt, device=self.td))
             v_tip = tp[:, 3] * self._u(m, 0.6, 1.0)
             x = torch.where(tip, tp[:, 0], rp[:, 0])
             y = torch.where(tip, tp[:, 1], rp[:, 1])
@@ -298,27 +352,39 @@ class BatchRaceEnv:
             v0 = torch.where(tip, v_tip, v_rand)
         else:
             x, y, yaw = b.fixed[t, 0], b.fixed[t, 1], b.fixed[t, 2]
-            v0 = torch.zeros(m, dtype=torch.float64, device=self.td)
+            v0 = torch.zeros(m, dtype=self.fdt, device=self.td)
         return self.reset_to(idx, t, p, x, y, yaw, v0, **sens)
 
     def reset_to(self, idx, t, p, x, y, yaw, v0, lidar_noise, lidar_dropout, late_prob, obs_delay):
         """Reset cars idx to exactly this: track index, parameter rows, rear-axle pose, speed, sensor settings (all
-        tensors over idx). Used by reset_cars and by the step-for-step tests."""
+        tensors over idx). Used by reset_cars and by the step-for-step tests. p, x, y, yaw, v0 may also be float64
+        numpy arrays: the physics is then reset from them exactly (on 'mps' too), the rest takes their env type."""
         torch = self.torch
+        p_phys, pose_phys = p, (x, y, yaw, v0)
+        p, x, y, yaw, v0 = (self.real(v) for v in (p, x, y, yaw, v0))
+        lidar_noise, lidar_dropout, late_prob, obs_delay = (self.real(v) for v in (lidar_noise, lidar_dropout,
+                                                                                  late_prob, obs_delay))
         self.track[idx] = t
         self.params[idx] = p
         self.lidar_noise[idx], self.lidar_dropout[idx] = lidar_noise, lidar_dropout
         self.late_prob[idx], self.obs_delay[idx] = late_prob, obs_delay
-        self.phys.reset(idx, p, x, y, yaw, v0, t)
+        if isinstance(p_phys, np.ndarray):
+            if self.mps:
+                self.phys.reset(idx, p_phys, *pose_phys, t)
+            else:
+                self.phys.reset(idx, p, x, y, yaw, v0, t)
+        else:
+            self.phys.reset(idx, p, x, y, yaw, v0, t)
         self.phys.command(torch.zeros_like(v0), v0 / 24.4, idx)
         s, ey, i = self.bank.project(t, x, y)
         self.prev_s[idx], self.prev_i[idx] = s, i
         z = torch.zeros_like(v0)
-        self.progress[idx], self.lap_start_t[idx] = z, z
+        self.progress[idx], self.lap_start_k[idx] = z, 0
+        self.progress_c[idx], self.stall_c[idx] = z, z
         self.steps[idx], self.laps[idx] = 0, 0
         self.last_steer[idx] = z
         a1 = C.BRAKE_ZONE + (1.0 - C.BRAKE_ZONE) * (v0 / 24.4 / C.MAX_THROTTLE).clamp(0.0, 1.0)
-        self.last_thr_action[idx] = torch.where(v0 == 0, torch.full_like(v0, -1.0), a1.float().double())
+        self.last_thr_action[idx] = torch.where(v0 == 0, torch.full_like(v0, -1.0), a1.float().to(self.fdt))
         self.v_hist[idx] = v0[:, None].repeat(1, 3)
         self.obs_pose[idx] = torch.stack([x, y, yaw, z], 1)
         self.stall_t[idx], self.power_over[idx] = z, 0
@@ -340,6 +406,31 @@ class BatchRaceEnv:
         b, t = self.bank, self.track
         x, y, yaw, v = self.phys.rear_axle()
         m = b.m[t]
+        if self.mps:                                          # the line search in one Metal kernel
+            i = self._teacher_nearest(t, x, y)
+        else:
+            i = self._teacher_nearest_torch(t, x, y, m)
+        self.teacher_i = i.clone()
+        return self._teacher_action(i, t, x, y, yaw, v, m, speed_scale)
+
+    def _teacher_nearest(self, t, x, y):
+        """The teacher's line index on Metal: global search where teacher_i < 0, else +-30 points around it."""
+        import metal_kernels as MK
+        torch = self.torch
+        b = self.bank
+        if not hasattr(self, '_line_xy'):
+            self._line_xy = (b.line[:, :, 0].contiguous(), b.line[:, :, 1].contiguous(), b.m.to(torch.int32))
+        lx, ly, m32 = self._line_xy
+        out = torch.empty(self.n, dtype=torch.int32, device=self.td)
+        MK.lib().nearest(t.to(torch.int32).contiguous(), x.float().contiguous(), y.float().contiguous(),
+                         self.teacher_i.to(torch.int32).contiguous(), lx, ly, lx, ly, m32, int(lx.shape[1]), 30, 0,
+                         int(self.n), out, threads=int(self.n))
+        return out.long()
+
+    def _teacher_nearest_torch(self, t, x, y, m):
+        """The same in torch (Warp devices)."""
+        torch = self.torch
+        b = self.bank
         glob = self.teacher_i < 0
         lx, ly = b.line[t, :, 0], b.line[t, :, 1]
         ar = torch.arange(b.line.shape[1], device=self.td)[None]
@@ -349,20 +440,31 @@ class BatchRaceEnv:
         win = (self.teacher_i.clamp(min=0)[:, None] + torch.arange(-30, 31, device=self.td)[None]) % m[:, None]
         d2w = (torch.gather(lx, 1, win) - x[:, None]) ** 2 + (torch.gather(ly, 1, win) - y[:, None]) ** 2
         iw = torch.gather(win, 1, torch.argmin(d2w, 1)[:, None])[:, 0]
-        i = torch.where(glob, ig, iw)
-        self.teacher_i = i.clone()
+        return torch.where(glob, ig, iw)
+
+    def _teacher_action(self, i, t, x, y, yaw, v, m, speed_scale):
+        """teacher.Teacher.commands from the line index on, then contract.commands_to_action."""
+        torch = self.torch
+        b = self.bank
         la = 0.5 + 0.25 * v.clamp(min=0.0)
         if TE.LOOK_RADIUS:
             ahead = (i[:, None] + torch.arange(15, device=self.td)[None]) % m[:, None]
             kmax = torch.gather(b.line_k[t], 1, ahead).amax(1)
             la = torch.clamp(torch.minimum(la, TE.LOOK_RADIUS / kmax.clamp(min=1e-6)), min=0.25)
-        j = (i + torch.round(la / 0.1).long()) % m                         # round half to even, as Python's round
+        # Python's round (half to even) of the CPU's float64 quotients. Two values are hit by many cars: the speed
+        # look-ahead below 1 m/s, 0.15 * 1.0 / 0.1 = 1.4999999999999998 (rounds to 1 on the CPU), and the lookahead
+        # floor, 0.25 / 0.1 = 2.5 (rounds to 2). A GPU's x / 0.1 need not give those bits: CUDA divides by a scalar
+        # as a multiplication by its reciprocal (0.15 * 10.0 = 1.5 exactly, rounds to 2), and 'mps' works in float32.
+        # So both take the CPU's own rounding here (1 and 2). Elsewhere a tie needs an exact x.5: measure zero.
+        steps_la = torch.where(la <= 0.25, torch.full_like(i, _ROUND_LA_MIN), torch.round(la / 0.1).long())
+        j = (i + steps_la) % m
         tx, ty = b.line[t, j, 0], b.line[t, j, 1]
         dx, dy = tx - x, ty - y
         xc = torch.cos(yaw) * dx + torch.sin(yaw) * dy
         yc = -torch.sin(yaw) * dx + torch.cos(yaw) * dy
         steer = torch.atan(2.0 * yc / (xc * xc + yc * yc).clamp(min=1e-6) * C.WHEELBASE) / C.MAX_STEER
-        k = (i + torch.round(0.15 * v.clamp(min=1.0) / 0.1).long()) % m
+        steps_v = torch.where(v <= 1.0, torch.full_like(i, _ROUND_V_MIN), torch.round(0.15 * v.clamp(min=1.0) / 0.1).long())
+        k = (i + steps_v) % m
         target = speed_scale * b.line_v[t, k]
         thr = torch.where(v > target + 0.4, torch.zeros_like(v), (target / TE.V_PER_THR).clamp(max=C.MAX_THROTTLE))
         steer = steer.clamp(-1.0, 1.0)
@@ -380,25 +482,38 @@ class BatchRaceEnv:
         torch = self.torch
         td, n = self.td, self.n
         a = torch.as_tensor(np.asarray(actions, np.float32) if not torch.is_tensor(actions) else actions,
-                            device=td).float().clamp(-1.0, 1.0).double()
+                            device=td).float().clamp(-1.0, 1.0).to(self.fdt)
         steer_cmd, thr_cmd = self.action_to_commands(a, self.v_obs)
         a1 = a[:, 1]
         self.phys.command(steer_cmd, thr_cmd)
         if dt is None:
-            dt = torch.full((n,), C.DT_CONTROL, dtype=torch.float64, device=td)
+            dt = torch.full((n,), C.DT_CONTROL, dtype=self.fdt, device=td)
             if self.timing:
                 dt = dt + self._u(n, -E.TIMING['step_jitter'], E.TIMING['step_jitter'])
                 late = self._u(n, 0, 1) < self.late_prob
                 dt = dt + torch.where(late, self._u(n, *E.TIMING['late_extra']), torch.zeros_like(dt))
             t_obs = (dt - self.obs_delay).clamp(min=0.001)
         res = self.phys.step(dt, t_obs)
-        snap = res['snap'].double()
+        dt_pair = as_pair(dt, td) if self.mps else None
+        if self.mps:                                              # (hi, lo) times: their float32 value from here
+            dt = dt_pair[0] + dt_pair[1]
+        snap = res['snap'].to(self.fdt)
         cx, cy, cyaw, cspeed = self.phys.rear_axle()
         t_now = res['t']
+        k_now = self.phys.kabs.long()
         wall, slide, spin = res['wall'], res['slide'], res['spin']
-        stalling = (cspeed < E.STALL_SPEED) & (t_now > E.STALL_GRACE)
-        self.stall_t = torch.where(stalling, self.stall_t + dt, torch.zeros_like(dt))
-        stall = self.stall_t > E.STALL_TIME
+        if self.mps:                                              # the clock as sub-steps, the stall time as a pair
+            stalling = (cspeed < E.STALL_SPEED) & (k_now > self.phys.tm.K_GRACE)
+            hi, lo = _two_sum(self.stall_t, dt_pair[0])
+            lo = lo + self.stall_c + dt_pair[1]
+            hi, lo = _fast_two_sum(hi, lo)
+            self.stall_t = torch.where(stalling, hi, torch.zeros_like(dt))
+            self.stall_c = torch.where(stalling, lo, torch.zeros_like(dt))
+            stall = (self.stall_t > E.STALL_TIME) | ((self.stall_t == E.STALL_TIME) & (self.stall_c > 0))
+        else:
+            stalling = (cspeed < E.STALL_SPEED) & (t_now > E.STALL_GRACE)
+            self.stall_t = torch.where(stalling, self.stall_t + dt, torch.zeros_like(dt))
+            stall = self.stall_t > E.STALL_TIME
         if self.power_lat:
             pyaw = self.obs_pose[:, 2]
             lat = (snap[:, 3] * torch.atan2(torch.sin(snap[:, 2] - pyaw), torch.cos(snap[:, 2] - pyaw))
@@ -416,20 +531,26 @@ class BatchRaceEnv:
         Ltr = self.bank.length[t]
         ds = torch.where(ds < -Ltr / 2, ds + Ltr, torch.where(ds > Ltr / 2, ds - Ltr, ds))
         self.prev_s, self.prev_i = s.clone(), i.clone()          # resets write into these in place
-        self.progress = self.progress + ds
+        if self.mps:                                              # compensated sum, as float32
+            self.progress, self.progress_c = _kahan(self.progress, self.progress_c, ds)
+            lap = (self.progress - (self.laps + 1).to(self.fdt) * Ltr) + self.progress_c >= 0
+        else:
+            self.progress = self.progress + ds
+            lap = self.progress >= (self.laps + 1).double() * Ltr
         self.steps = self.steps + 1
-        lap = self.progress >= (self.laps + 1).double() * Ltr
-        lap_time = torch.where(lap, torch.round((t_now - self.lap_start_t) * 1000.0) / 1000.0,
+        T = self.phys.T
+        lap_k0 = self.lap_start_k.clone()
+        lap_time = torch.where(lap, torch.round((t_now - T[lap_k0]) * 1000.0) / 1000.0,
                                torch.full_like(t_now, float('nan')))
         self.laps = self.laps + lap.long()
-        self.lap_start_t = torch.where(lap, t_now, self.lap_start_t)
+        self.lap_start_k = torch.where(lap, k_now, self.lap_start_k)
         phi = self.phi(t, i, ey)
         ratio = self.demand_ratio(self.v_obs, steer_cmd * C.MAX_STEER)
         w = self.w
         terms = {'r_progress': w['progress'] * ds,
                  'r_time': -w['time'] * dt / C.DT_CONTROL,
-                 'r_lap': w['lap_bonus'] * lap.double(),
-                 'r_crash': -w['crash'] * crash.double(),
+                 'r_lap': w['lap_bonus'] * lap.to(self.fdt),
+                 'r_crash': -w['crash'] * crash.to(self.fdt),
                  'r_margin': -w['margin'] * (ratio - 0.85).clamp(min=0.0) ** 2,
                  'r_steer_rate': -w['steer_rate'] * (steer_cmd - self.last_steer).abs(),
                  'r_thr_rate': -w['thr_rate'] * (a1 - self.last_thr_action).abs(),
@@ -447,8 +568,9 @@ class BatchRaceEnv:
         done = terminated | truncated
         info = dict(wall=wall, slide=slide, spin=spin, stall=stall, power=power, crash=crash, laps=self.laps.clone(),
                     lap_time=lap_time, s=s, ey=ey, speed=cspeed, sim_time=t_now, steer_cmd=steer_cmd,
-                    thr_cmd=thr_cmd, demand_ratio=ratio, slip_front=res['out'][:, 1].double(),
-                    slip_rear=res['out'][:, 2].double(), progress_m=self.progress.clone(), done=done, **terms)
+                    thr_cmd=thr_cmd, demand_ratio=ratio, slip_front=res['out'][:, 1].to(self.fdt),
+                    slip_rear=res['out'][:, 2].to(self.fdt), progress_m=(self.progress + self.progress_c),
+                    done=done, sim_k=k_now, lap_k0=lap_k0, **terms)
         if self.teacher_label is not None:          # at the state after the step, before any reset (valid where ~done)
             info['teacher_action'] = self.expert_action(self.teacher_label)
             info['near_dead'] = self.bank.near_dead[t, i]
@@ -463,3 +585,20 @@ class BatchRaceEnv:
             obs[d] = self.reset_cars(d)
             self._obs = obs
         return obs, reward.float(), terminated, truncated, info
+
+
+def _two_sum(a, b):
+    s = a + b
+    bb = s - a
+    return s, (a - (s - bb)) + (b - bb)
+
+
+def _fast_two_sum(a, b):
+    s = a + b
+    return s, b - (s - a)
+
+
+def _kahan(s, c, x):
+    """Compensated sum: (s, c) + x, with c the running error term (s + c is the sum)."""
+    hi, lo = _two_sum(s, x)
+    return _fast_two_sum(hi, lo + c)

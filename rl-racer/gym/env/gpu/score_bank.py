@@ -5,6 +5,7 @@ rl-racer/gym:
         --ref-ckpt runs/run18_s0/final.zip --out <rows json>
     python env/gpu/score_bank.py policies/rl_policy_run18_s0.npz --limit 5        # 5 entries per group (quick)
     ... --device cuda:0 --chunk 1080
+    ... --device mps --chunk 1080             # the Metal backend (float32 bookkeeping, exact clock)
 
 What evaluate_bank.py does, per entry and jittered repeat k (1..3): make_env(bank=[entry], randomize=False,
 random_start=False, seed=7, model=twin) with the policy's observation spec and otherwise the env's defaults (no wall
@@ -45,9 +46,11 @@ sys.path.insert(0, os.path.join(GYM, 'train'))
 
 os.environ.setdefault('TEACHER_TURN_CAP', '0')
 
-import warp as wp                                          # noqa: E402
-
-wp.config.quiet = True
+try:
+    import warp as wp                                      # noqa: E402
+    wp.config.quiet = True
+except ImportError:                                        # pragma: no cover
+    wp = None
 
 import contract as C                                       # noqa: E402
 import race_env_v2 as E                                    # noqa: E402
@@ -113,14 +116,15 @@ def drive_chunk(jobs, actor, spec, a, torch):
                        max_steps=3000, max_laps=10, auto_reset=False, scan_pool=spec['scan_pool'],
                        memory=spec['memory'])
     td = env.td
-    f64 = lambda v: torch.as_tensor(np.asarray(v, np.float64), device=td)   # noqa: E731
+    f64 = env.real                                          # float64 tensors (float32 on 'mps')
+    from sim import exact_lap_time
     idx = torch.arange(n, device=td)
     t = torch.as_tensor([key[e] for _, e, _ in jobs], device=td)
     p = env.sample_params(torch.full((n,), V.MODEL_TWIN, dtype=torch.long, device=td))
     p_cpu = V.sample_params(np.random.default_rng(0), V.MODEL_TWIN, False)
-    assert np.allclose(p[0].cpu().numpy(), p_cpu, rtol=0, atol=0), 'nominal parameters differ from the CPU env'
+    assert np.array_equal(p[0].cpu().numpy(), p_cpu.astype(p.cpu().numpy().dtype)), 'nominal parameters differ from the CPU env'
     x, y, yaw = bank.fixed[t, 0], bank.fixed[t, 1], bank.fixed[t, 2]
-    z = torch.zeros(n, dtype=torch.float64, device=td)
+    z = torch.zeros(n, dtype=env.fdt, device=td)
     obs = env.reset_to(idx, t, p, x, y, yaw, z, lidar_noise=z + E.SENSOR['lidar_noise'][0],
                        lidar_dropout=z + E.SENSOR['lidar_dropout'][0], late_prob=z + E.TIMING['late_prob'][0],
                        obs_delay=z + E.TIMING['obs_delay'][0])
@@ -172,7 +176,7 @@ def drive_chunk(jobs, actor, spec, a, torch):
             if rngs[k] is not None:
                 noise[k] = rngs[k].normal(0.0, 0.002, n_scan)
         if any(r is not None for r in rngs):
-            o[:, scan_t] = (o[:, scan_t].double() + torch.as_tensor(noise, device=td).double()).clamp(0.0, 1.0).float()
+            o[:, scan_t] = (o[:, scan_t].to(env.fdt) + torch.as_tensor(noise, device=td).to(env.fdt)).clamp(0.0, 1.0).float()
         with torch.no_grad():
             act = actor(o).float()
         obs, _, term, trunc, info = env.step(act)
@@ -181,6 +185,9 @@ def drive_chunk(jobs, actor, spec, a, torch):
         clear.append(np.where(alive, c, np.nan))
         term, trunc = term.cpu().numpy(), trunc.cpu().numpy()
         lap_now = info['lap_time'].cpu().numpy()
+        if env.mps:                                         # the exact lap time from the sub-step counts
+            lap_now = np.where(np.isnan(lap_now), np.nan,
+                               exact_lap_time(info['lap_k0'].cpu().numpy(), info['sim_k'].cpu().numpy()))
         laps_now = info['laps'].cpu().numpy()
         flags = {k: info[k].cpu().numpy() for k in ('wall', 'slide', 'spin', 'stall', 'power', 'crash')}
         prog = info['progress_m'].cpu().numpy()
@@ -315,7 +322,10 @@ def main():
     import torch
     torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', '1')))
     import evaluate_bank as EB
-    wp.init()
+    if wp is not None:
+        wp.init()
+    if a.f64 and a.device.startswith('mps'):
+        sys.exit('--f64: MPS has no float64')
     p = dict(np.load(a.policy))
     spec = C.obs_spec(p)
     actor = TorchActor(p, torch.device('cpu') if a.device == 'cpu' else torch.device(a.device),

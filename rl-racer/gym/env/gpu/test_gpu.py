@@ -4,6 +4,7 @@ scan pooling), on generated tracks, with the same command sequences. From rl-rac
     python env/gpu/test_gpu.py                       # full run: 20 tracks, 600 rollouts of 2 s, throughput (~10 min)
     python env/gpu/test_gpu.py --quick               # 6 tracks, 120 rollouts, short throughput run (~2 min)
     python env/gpu/test_gpu.py --device cuda:0       # on an NVIDIA GPU
+    python env/gpu/test_gpu.py --device mps          # the Metal kernels on an Apple GPU (no float64 LiDAR)
     python env/gpu/test_gpu.py --no-kahan            # plain float32 summation of the pose, to see what Kahan buys
 
 What it does:
@@ -42,15 +43,22 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(GYM, 'env'))
 sys.path.insert(0, os.path.join(GYM, 'track_bank'))
 
-import warp as wp                                          # noqa: E402
-
-wp.config.quiet = True
+try:
+    import warp as wp                                      # noqa: E402
+    wp.config.quiet = True
+except ImportError:                                        # pragma: no cover
+    wp = None
 
 import contract as C                                       # noqa: E402
 import race_env_v2 as E                                    # noqa: E402
 import tracks as T                                         # noqa: E402
 import vehicle as V                                        # noqa: E402
-from sim import BatchLidar, BatchPhysics, TrackPack       # noqa: E402
+from sim import BatchLidar, BatchPhysics, TrackPack, is_mps, sync   # noqa: E402
+
+
+def to_np(a):
+    """A Warp array or a torch tensor (any device) as a numpy copy."""
+    return a.cpu().numpy().copy() if hasattr(a, 'cpu') else a.numpy().copy()
 
 WALL_MARGIN = 0.045                                        # run18's
 STEPS = 40                                                 # 2 s of control steps
@@ -229,7 +237,7 @@ def compare_lidar(rolls, tracks, pack, device, g=None, every=4):
     poses, tids, cpu_scans = np.array(poses), np.array(tids, np.int32), np.array(cpu_scans)
     lid = BatchLidar(pack)
     ranges_wp, iters_wp = lid.scan_wp(poses, tids)
-    ranges, iters = ranges_wp.numpy().copy(), iters_wp.numpy().copy()
+    ranges, iters = to_np(ranges_wp), to_np(iters_wp)
     mean_g, min_g = lid.pool(ranges)
     mean_c = np.stack([C.preprocess_scan(s) for s in cpu_scans])
     min_c = np.stack([C.preprocess_scan_min(s) for s in cpu_scans])
@@ -286,41 +294,50 @@ def bench_gpu(tracks, pack, device, n, steps, poses_pool, kahan=True):
     pose, tid = poses_pool[0][pick], poses_pool[1][pick]
     ph.reset(np.arange(n), P, pose[:, 0], pose[:, 1], pose[:, 2], 3.0, tid)
     lid = BatchLidar(pack)
-    pose_wp = wp.array(pose.astype(np.float32), device=device)
-    tid_wp = wp.array(tid.astype(np.int32), device=device)
+    mps = is_mps(device)
+    if mps:
+        import torch
+        pose_wp = torch.as_tensor(pose.astype(np.float32), device=device)
+        tid_wp = torch.as_tensor(tid.astype(np.int32), device=device)
+        nz = torch.full((n,), 0.02, device=device), torch.full((n,), 0.01, device=device)
+    else:
+        pose_wp = wp.array(pose.astype(np.float32), device=device)
+        tid_wp = wp.array(tid.astype(np.int32), device=device)
+        nz = (0.02, 0.01)
     steer = 0.3 * np.sin(np.arange(n))
     # warm up (compiles)
     ph.command(np.arange(n), steer, 0.2)
     ph.step(0.05, 0.04)
     r, _ = lid.scan_wp(pose_wp, tid_wp)
-    lid.pool_wp(r, 0.02, 0.01, 0)
-    wp.synchronize_device(device)
+    lid.pool_wp(r, *nz, 0)
+    sync(device)
     # whole step, as Stage 1's host code runs it
     t = time.perf_counter()
     for s in range(steps):
         ph.command(np.arange(n), steer * math.cos(s / 7), 0.2)
         ph.step(0.05, 0.04)
-    wp.synchronize_device(device)
+    sync(device)
     phys_full = n * steps / (time.perf_counter() - t)
     # kernels alone
-    inputs = [ph.st, ph.prm, ph.kabs, ph.ev_s_k, ph.ev_s_v, ph.ev_s_head, ph.ev_s_tail, ph.ev_t_k, ph.ev_t_v,
-              ph.ev_t_head, ph.ev_t_tail, ph.act, ph.n1, ph.n2, ph.track, pack.wall, pack.off, pack.h, pack.w,
-              pack.ox, pack.oy, pack.res, 0, int(kahan), ph.out, ph.snap]
     ph.n1.assign(np.full(n, 160, np.int32))
     ph.n2.assign(np.full(n, 40, np.int32))
-    from kernels import physics_step
+    ph.kernel_step(check_walls=0)
+    sync(device)
     t = time.perf_counter()
     for s in range(steps):
-        wp.launch(physics_step, dim=n, inputs=inputs, device=device)
-    wp.synchronize_device(device)
+        ph.kernel_step(check_walls=0)
+    sync(device)
     phys_k = n * steps / (time.perf_counter() - t)
     t = time.perf_counter()
     for s in range(steps):
         r, _ = lid.scan_wp(pose_wp, tid_wp)
-        lid.pool_wp(r, 0.02, 0.01, s)
-    wp.synchronize_device(device)
+        lid.pool_wp(r, *nz, s)
+    sync(device)
     lidar_k = n * steps / (time.perf_counter() - t)
     both_k = 1.0 / (1.0 / phys_k + 1.0 / lidar_k)
+    if mps:                                                   # no float64 on Metal
+        return dict(phys_full=phys_full, phys_kernel=phys_k, lidar_kernel=lidar_k, both_kernel=both_k,
+                    lidar64_kernel=float('nan'))
     lid64 = BatchLidar(pack, precision='f64')
     pose64 = wp.array(pose.astype(np.float64), device=device)
     r, _ = lid64.scan_wp(pose64, tid_wp)
@@ -374,6 +391,10 @@ def report(res, path):
     a(f"# Stage 1 results ({res['device']}, {res['when']})\n")
     a(f"{res['n_tracks']} tracks, {res['n_rollouts']} rollouts of {STEPS} control steps (2 s), wall margin "
       f"{WALL_MARGIN} m, pose summation {'Kahan' if res['kahan'] else 'plain float32'}.\n")
+    if res.get('metal_check'):
+        mc = res['metal_check']
+        a(f"Metal compiler check: Kahan sum {mc['kahan_sum']} (plain float32 {mc['plain_sum']}, exact {mc['exact']}), "
+          f"isnan works: {mc['isnan_ok']} (so no fast math). No float64 on Metal: no float64 LiDAR rows.\n")
     a('## Physics: centre-of-mass position error vs vehicle.simulate (mm), rollouts clean on both sides at that time\n')
     a('| model | after | rollouts | median | p95 | p99 | max | share within 1 mm |')
     a('|---|---|---|---|---|---|---|---|')
@@ -399,8 +420,8 @@ def report(res, path):
     for k, name in (('beam', 'single beams (1,081)'), ('mean_bins', 'mean bins (108)'), ('min_bins', 'min bins (108)'),
                     ('beam64', 'single beams, float64 kernel'), ('mean_bins64', 'mean bins, float64 kernel'),
                     ('min_bins64', 'min bins, float64 kernel'),
-                    ('e2e_mean_bins', 'mean bins, Warp poses (end to end)'),
-                    ('e2e_min_bins', 'min bins, Warp poses (end to end)')):
+                    ('e2e_mean_bins', 'mean bins, GPU poses (end to end)'),
+                    ('e2e_min_bins', 'min bins, GPU poses (end to end)')):
         if k in li:
             s = li[k]
             a(f"| {name} | {s['median']:.5f} | {s['p95']:.5f} | {s['p99']:.4f} | {s['max']:.3f} | "
@@ -414,13 +435,14 @@ def report(res, path):
       f"(CPU {nz['cpu_mean_sd_cm']:.3f}); min bins shift {nz['gpu_min_shift_cm']:.3f} cm "
       f"(CPU {nz['cpu_min_shift_cm']:.3f}).\n")
     a(f"## Throughput, car-steps/s (one car, one 50 ms control step: 200 sub-steps + 1,081 beams + pooling)\n")
-    a(f"Warp device: {res['device']} ({res['device_name']}). CPU path: numba + ScanSimulator2D, one process, "
+    B = res.get('backend', 'Warp')
+    a(f"{B} device: {res['device']} ({res['device_name']}). CPU path: numba + ScanSimulator2D, one process, "
       f"one core. Physics with the wall check off on both sides, so every car runs all 200 sub-steps.\n")
-    a('| cars | Warp physics, whole step (host bookkeeping incl.) | Warp physics kernel | Warp LiDAR + pooling kernels | Warp physics + LiDAR kernels | Warp LiDAR float64 + pooling |')
+    a(f'| cars | {B} physics, whole step (host bookkeeping incl.) | {B} physics kernel | {B} LiDAR + pooling kernels | {B} physics + LiDAR kernels | {B} LiDAR float64 + pooling |')
     a('|---|---|---|---|---|---|')
     for n, b in res['bench_gpu'].items():
         a(f"| {n} | {b['phys_full']:,.0f} | {b['phys_kernel']:,.0f} | {b['lidar_kernel']:,.0f} | {b['both_kernel']:,.0f} | "
-          f"{b['lidar64_kernel']:,.0f} |")
+          + (f"{b['lidar64_kernel']:,.0f} |" if b['lidar64_kernel'] == b['lidar64_kernel'] else 'n/a (no float64) |'))
     b = res['bench_cpu']
     a('')
     a(f"CPU path ({b['n']} cars in a loop): physics {b['phys']:,.0f}, LiDAR + pooling {b['lidar']:,.0f}, "
@@ -449,18 +471,31 @@ def main():
     a = ap.parse_args()
     if a.quick:
         a.tracks, a.per_track = 6, 20
-    wp.init()
-    dev = wp.get_device(a.device)
+    mps = is_mps(a.device)
+    if wp is not None:
+        wp.init()
+    if mps:
+        import platform
+        import subprocess
+        import metal_kernels as MK
+        chk = MK.selfcheck()
+        chip = subprocess.run(['sysctl', '-n', 'machdep.cpu.brand_string'], capture_output=True, text=True).stdout.strip()
+        dev = type('Dev', (), dict(is_cpu=False, name=f'Metal via torch MPS, {chip or platform.machine()}'))()
+        print(f'Metal compiler check: {chk}', flush=True)
+        if not (chk['kahan_ok'] and chk['isnan_ok']):
+            sys.exit('the Metal compiler runs with fast math here: Kahan sums / isnan broken')
+    else:
+        dev = wp.get_device(a.device)
     t0 = time.time()
     tracks = build_tracks(a.tracks)
     print(f'{len(tracks)} tracks ready in {time.time() - t0:.0f} s: {[tr.name for tr in tracks]}', flush=True)
     t0 = time.time()
     rolls = make_rollouts(tracks, a.per_track)
     print(f'{len(rolls)} CPU rollouts in {time.time() - t0:.0f} s', flush=True)
-    pack = TrackPack(tracks, WALL_MARGIN, device=a.device, lidar64=True)
+    pack = TrackPack(tracks, WALL_MARGIN, device=a.device, lidar64=not mps)
     t0 = time.time()
     g = replay_gpu(rolls, pack, a.device, kahan=not a.no_kahan)
-    print(f'Warp replay in {time.time() - t0:.1f} s (includes kernel build on first use)', flush=True)
+    print(f'{"Metal" if mps else "Warp"} replay in {time.time() - t0:.1f} s (includes kernel build on first use)', flush=True)
     pos, agree, details, clock = compare_physics(rolls, g)
     crashes = [first_crash(r['flags']) for r in rolls]
     kinds = np.array([k for s, k in crashes if s is not None]).reshape(-1, 3).sum(0).tolist()
@@ -480,7 +515,7 @@ def main():
     for n in [int(v) for v in a.cars.split(',')]:
         s = max(2, min(steps * 20, int(steps * 1024 / max(n, 1)))) if n < 1024 else steps
         bench[n] = bench_gpu(tracks, pack, a.device, n, s, poses_pool, kahan=not a.no_kahan)
-        print(f'Warp {n} cars: {bench[n]}', flush=True)
+        print(f'{"Metal" if mps else "Warp"} {n} cars: {bench[n]}', flush=True)
     n_cpu = 64
     bc = bench_cpu(tracks, poses_pool, n_cpu, 5 if a.quick else 10)
     bc['n'] = n_cpu
@@ -495,7 +530,8 @@ def main():
         '>= 20x the CPU car-steps/s': ('needs a GPU (not measured here)' if dev.is_cpu else
                                        f"{max(b['both_kernel'] for b in bench.values()) / bc['both']:.1f}x (kernels, best batch)"),
     }
-    res = dict(device=a.device, device_name=dev.name, when=time.strftime('%Y-%m-%d %H:%M'), n_tracks=len(tracks),
+    res = dict(device=a.device, device_name=dev.name, backend='Metal' if mps else 'Warp',
+               metal_check=(chk if mps else None), when=time.strftime('%Y-%m-%d %H:%M'), n_tracks=len(tracks),
                n_rollouts=len(rolls), kahan=not a.no_kahan, pos=pos, flag_agree=agree, flag_details=details,
                clock_same=clock, cpu_crashes=sum(s is not None for s, _ in crashes), cpu_kinds=kinds, lidar=lidar,
                bench_gpu=bench, bench_cpu=bc, marks=marks)
