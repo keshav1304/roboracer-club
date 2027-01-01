@@ -3,8 +3,7 @@
 A batched version of the gym for training on a GPU: the physics and the LiDAR are Warp kernels (CUDA, or Warp's CPU
 device), or the same kernels in Metal on an Apple GPU (device `mps`, through PyTorch MPS); everything else is torch
 tensor code over all cars. The CPU gym (`../race_env_v2.py`, `../vehicle.py`) stays the reference and the
-judge: scoring, pick rules and AutoDRIVE tests do not change. The plan is in
-[../../GPU_GYM_PLAN_WARP.md](../../GPU_GYM_PLAN_WARP.md).
+judge: scoring, pick rules and AutoDRIVE tests do not change.
 
 Status (2027-01-01): Stage 1 (kernels) and Stage 2 (the batched env, with run18's dead-end starts, the teacher's fork
 slowing and the teacher / trap labels) are done and pass both Stage 2 tests against the CPU on Warp's CPU device, on
