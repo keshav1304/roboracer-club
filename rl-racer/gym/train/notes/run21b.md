@@ -1,6 +1,6 @@
 # run21b: run18 plus a 6M fine-tune at a low fixed learning rate, driven with a speed rule (2026-12-30/31)
 
-The policy to use since 2026-12-31: `policies/rl_policy_run21b_ema.npz`, driven with the straight-line speed rule
+The policy to use from 2026-12-31 to 2027-01-02 (then [run25_gpu.md](run25_gpu.md)): `policies/rl_policy_run21b_ema.npz`, driven with the straight-line speed rule
 below. It has two parts, and they do different jobs:
 
 - **The fine-tune gives the reliability.** 6M more steps on run18's final weights at a low, fixed learning rate. Every

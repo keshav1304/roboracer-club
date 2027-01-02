@@ -2,7 +2,7 @@
 
 An end to end RL racer: LiDAR in, steering and throttle out, no path follower underneath. The goal is one policy that races any track, so we train on generated tracks and test on tracks it has never seen.
 
-`policies/rl_policy_run21b_ema.npz`, driven with the straight-line speed rule (`SPEED_RULE`, see [train/notes/run21b.md](train/notes/run21b.md)), is the policy to use. It is run18 fine-tuned 6M more steps at a low fixed learning rate. It trained only on generated tracks and, in AutoDRIVE on 2026-12-31, finished all 27 attempts of 10 laps over every competition track from 2024 to 2026, none of which it saw, with a mean best lap 2.9 % faster than run18's. It is still slower than pure pursuit. `policies/rl_policy_run18_s0.npz`, the one before, failed 1 of 27 (CDC-TF 2025) ([train/notes/run18.md](train/notes/run18.md)). Older policies and their results are in [policies/README.md](policies/README.md).
+`policies/rl_policy_run25_gpu.npz`, driven with the straight-line speed rule (`SPEED_RULE`, see [train/notes/run21b.md](train/notes/run21b.md)), is the policy to use. It is run18's recipe trained from scratch on the Mac's GPU (`train/train_gpu.py`, [train/notes/run25_gpu.md](train/notes/run25_gpu.md)). It trained only on generated tracks and, in AutoDRIVE on 2027-01-02, finished all 54 attempts of 10 laps over every competition track from 2024 to 2026 (two full tests), none of which it saw, with a mean best lap of 10.61-10.62 s: 3.3 % faster than run18 and 0.8 % faster than run21b. It is still slower than pure pursuit. `policies/rl_policy_run21b_ema.npz`, the one before, was 0 of 27 at 10.66 s ([train/notes/run21b.md](train/notes/run21b.md)); `policies/rl_policy_run18_s0.npz` failed 1 of 27 (CDC-TF 2025) ([train/notes/run18.md](train/notes/run18.md)). Older policies and their results are in [policies/README.md](policies/README.md).
 
 ## Read this first
 
@@ -29,9 +29,9 @@ The gym and AutoDRIVE disagree most at the grip limit, and RL drives at the limi
 |---|---|---|
 | [env/](env/) | Rubi | the gym. AutoDRIVE's tyre friction, all-wheel drive, throttle-0 braking and steering logic from its source, fitted to our logs, plus delays and late steps, with optional short memory. The real track files are in `env/tracks/`. Start with its README |
 | [track_bank/](track_bank/) | Nathaniel | the varied tracks we train on: hairpins after long straights, dead ends, bulges, thin walls |
-| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher (`train.py`), scoring on the validation bank (`evaluate_bank.py`), export (`export_policy.py`). `notes/` says what each run changed and why; `notes/run21b.md` has the current policy's command (a fine-tune of `notes/run18.md`'s run) |
+| [train/](train/) | | PPO on the gym from a behaviour-cloned teacher (`train.py`), scoring on the validation bank (`evaluate_bank.py`), export (`export_policy.py`). `notes/` says what each run changed and why; `notes/run25_gpu.md` has the current policy's command (run18's recipe on `train_gpu.py`) |
 | [benchmark/](benchmark/) | | the test on every AutoDRIVE competition track (2024 to 2026): runs a policy or pure pursuit on a race line headless in AutoDRIVE, with the track maps in AutoDRIVE's coordinates built from the tracks' 3D models |
-| [policies/](policies/) | | trained policies and their results. `rl_policy_run21b_ema` with the speed rule is the one to use: 27 of 27 clean attempts on every competition track we can run in AutoDRIVE, none of them seen in training |
+| [policies/](policies/) | | trained policies and their results. `rl_policy_run25_gpu` with the speed rule is the one to use: 54 of 54 clean attempts on every competition track we can run in AutoDRIVE, none of them seen in training |
 | [deploy/](deploy/) | Rishabh | `rl_deploy_node_v2.py`, the ROS 2 node that runs a policy in AutoDRIVE, the pitfalls we hit, and `probe/`, short AutoDRIVE tests that measure what the gym still guesses |
 | [media/](media/) | | track previews |
 
@@ -85,7 +85,7 @@ between updates while an AutoDRIVE test (`run_autodrive.sh`) runs.
 ```bash
 cd rl-racer/gym/env && python validate_v2.py          # gym vs AutoDRIVE, side by side
 cd ..                                                # train: see "Training" above (train/train_gpu.py)
-SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' python train/evaluate_bank.py policies/rl_policy_run21b_ema.npz --groups val,hard,val_concave_divv,val_hairpin_divv
+SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' python train/evaluate_bank.py policies/rl_policy_run25_gpu.npz --groups val,hard,val_concave_divv,val_hairpin_divv
 ```
 
 Running a policy in AutoDRIVE is in [deploy/README.md](deploy/README.md).

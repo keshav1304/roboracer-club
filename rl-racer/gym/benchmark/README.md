@@ -27,7 +27,7 @@ built them from the tracks' 3D models and from AutoDRIVE LiDAR (`build_tracks.py
 ## Running the test
 
 ```bash
-PY=<python with the AutoDRIVE bridge> SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' bash run_autodrive.sh rl ../policies/rl_policy_run21b_ema.npz icra_2025 3 10   # the current policy with its speed rule
+PY=<python with the AutoDRIVE bridge> SPEED_RULE='{"arc":true,"vown":7.0,"steer":1.0,"veto":2.5,"a":6.0}' bash run_autodrive.sh rl ../policies/rl_policy_run25_gpu.npz icra_2025 3 10   # the current policy with its speed rule
 PY=<python with the AutoDRIVE bridge> bash sweep_pp.sh icra_2026 iros_2026 practice icra_2025 cdc_tf_2025 iros_2024 cdc_2024
 ```
 
